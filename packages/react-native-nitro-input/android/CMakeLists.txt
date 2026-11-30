@@ -43,7 +43,10 @@ include_directories(
 #
 # Headers only, deliberately NOT linked: the bridge uses worklets' header-inline
 # API and imports no symbol from libworklets.so (NDK links with --no-undefined,
-# so if that ever changes the build fails here instead of misbehaving).
+# so if that ever changes the build fails here instead of misbehaving). The one
+# exception is worklets::JSLogger::handleJSError, which worklets 0.14+ reaches
+# from every runSync in debug builds: WorkletsJSLoggerShim.cpp defines it, hidden,
+# and forwards to the copy in the already-loaded libworklets.so at run time.
 # Linking would add a DT_NEEDED on libworklets.so, and since NitroInput is a
 # Nitro package (loaded at app start, ahead of most libraries) it would become
 # the first library to load libworklets.so. On Android that changes which copy
@@ -53,6 +56,11 @@ include_directories(
 find_package(react-native-worklets CONFIG QUIET)
 if(react-native-worklets_FOUND)
   target_compile_definitions(${PACKAGE_NAME} PRIVATE NITRO_INPUT_WORKLETS=1)
+  # Hidden: NitroInput's own calls bind to it, and it is never exported, so no
+  # other library (libworklets.so included) can bind to this copy instead.
+  target_sources(${PACKAGE_NAME} PRIVATE src/main/cpp/WorkletsJSLoggerShim.cpp)
+  set_source_files_properties(src/main/cpp/WorkletsJSLoggerShim.cpp
+    PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden")
   target_include_directories(${PACKAGE_NAME} PRIVATE
     $<TARGET_PROPERTY:react-native-worklets::worklets,INTERFACE_INCLUDE_DIRECTORIES>)
   target_compile_definitions(${PACKAGE_NAME} PRIVATE
