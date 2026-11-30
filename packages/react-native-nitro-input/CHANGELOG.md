@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Android: debug builds link against react-native-worklets 0.14.** From
+  0.14, every `WorkletRuntime::runSync` reaches
+  `worklets::JSLogger::handleJSError` in debug builds, and that function lives
+  in `libworklets.so`, which NitroInput deliberately does not link (linking it
+  breaks react-native-vision-camera-worklets' frame-processor queue). Debug
+  builds failed with `ld.lld: error: undefined symbol:
+  worklets::JSLogger::handleJSError(...)`; release builds were unaffected.
+  NitroInput now carries its own hidden definition that forwards, at run time,
+  to the one in the `libworklets.so` the app has already loaded, so a worklet
+  error still reaches LogBox. Still no link dependency on `libworklets.so`, and
+  worklets 0.12 and 0.13 build as before.
+
+## 0.4.4
+
 - **iOS: no more crash editing next to an emoji.** UIKit can hand
   `textField(_:shouldChangeCharactersIn:)` a range whose offset falls inside a
   surrogate pair (an emoji, or another character outside the Basic
