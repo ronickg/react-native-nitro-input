@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.5
 
 - **Android: debug builds link against react-native-worklets 0.14.** From
   0.14, every `WorkletRuntime::runSync` reaches
