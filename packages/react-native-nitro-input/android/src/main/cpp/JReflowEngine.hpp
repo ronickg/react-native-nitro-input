@@ -37,6 +37,7 @@ public:
   double targetWidth();
   int bodyCount();
   double caretX(int index);
+  double restingCaretX(int index);
   void reset();
   /// Writes `[count, contentWidth, targetWidth, then per glyph: id, character,
   /// role, kind, width, placeholder, x, y, opacity, scale, exiting]` into `out`

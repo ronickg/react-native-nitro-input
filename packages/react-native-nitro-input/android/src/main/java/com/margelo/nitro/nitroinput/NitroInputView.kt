@@ -299,7 +299,7 @@ class NitroInputView(context: Context) : FrameLayout(context) {
       if (field == value) return
       field = value
       deriveColors()
-      editText.highlightColor = value.selectionColor ?: defaultHighlightColor
+      applyHighlightColor()
       applyNativeCursor()
       restartBlink()
     }
@@ -467,7 +467,11 @@ class NitroInputView(context: Context) : FrameLayout(context) {
           }
         }
       }
-      return super.onTouchEvent(event)
+      val handled = super.onTouchEvent(event)
+      if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+        reassertHiddenCursor()
+      }
+      return handled
     }
 
     override fun performLongClick(): Boolean {
@@ -658,6 +662,17 @@ class NitroInputView(context: Context) : FrameLayout(context) {
   private var blinkOn = true
   private val defaultHighlightColor: Int
   private val caretPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val selectionPaint = Paint()
+  /**
+   * The edit text's cursor, which it holds on to for good (API 29+). The
+   * overlay draws its own caret, and `setCursorVisible(false)` alone does not
+   * keep the platform's away: the magnifier of a long-press or a handle drag
+   * writes the Editor's flag straight back to visible when it closes, and the
+   * cursor then showed, in the theme's accent, at the hidden text's offset
+   * beside the drawn one until the next restart. Drawing nothing from here
+   * whatever the Editor decides covers every such path.
+   */
+  private var cursorDrawable: HideableCursor? = null
   private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
   private val framePath = Path()
@@ -703,6 +718,11 @@ class NitroInputView(context: Context) : FrameLayout(context) {
     // `applyPlain()` makes these real again when the overlay is off.
     editText.background = null
     editText.isCursorVisible = false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val cursor = HideableCursor(editText.textCursorDrawable ?: defaultCursorDrawable())
+      cursorDrawable = cursor
+      editText.textCursorDrawable = cursor
+    }
     editText.includeFontPadding = false
     editText.setSingleLine()
     defaultHighlightColor = editText.highlightColor
@@ -1126,6 +1146,12 @@ class NitroInputView(context: Context) : FrameLayout(context) {
   }
 
   private fun applyAutoSize() {
+    // The size (and, from applyEditTextLayout, the padding) is the edit
+    // text's own again; the next frame lays it under the overlay once more.
+    if (followedGeometry != null) {
+      followedGeometry = null
+      overlay.invalidate()
+    }
     val t = typography
     // Only in plain mode: with the overlay up it scales the glyphs itself (see
     // `contentLayout`), and the two would fight.
@@ -1149,16 +1175,19 @@ class NitroInputView(context: Context) : FrameLayout(context) {
       engine.reset()
       editText.setTextColor(resolvedTextColor)
       editText.setHintTextColor(resolvedPlaceholderColor)
+      applyHighlightColor()
       applyNativeCursor()
       applyAutoSize()
       applyAffixes()
       applyTextAlignment()
+      releaseEditTextGeometry()
       // The width now comes from the field, not the engine.
       reportIntrinsicSize()
     } else {
       overlay.visibility = VISIBLE
       editText.setTextColor(Color.TRANSPARENT)
       editText.setHintTextColor(Color.TRANSPARENT)
+      applyHighlightColor()
       applyNativeCursor()
       applyAutoSize()
       applyAffixes()
@@ -1172,16 +1201,119 @@ class NitroInputView(context: Context) : FrameLayout(context) {
    * tinted with `cursorColor` where the platform allows it.
    */
   private fun applyNativeCursor() {
-    val visible = keyboard.plain && !caret.hidden
-    if (editText.isCursorVisible != visible) editText.isCursorVisible = visible
-    if (!visible) return
-    val color = caret.color ?: return
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-      editText.textCursorDrawable?.let {
-        it.setTint(color)
-        editText.textCursorDrawable = it
-      }
+    val visible = wantsNativeCursor
+    cursorDrawable?.let {
+      it.hidden = !visible
+      if (visible) caret.color?.let { color -> it.setTint(color) } ?: it.setTintList(null)
+      editText.invalidate()
     }
+    val flag = wantsCursorFlag
+    if (editText.isCursorVisible != flag) editText.isCursorVisible = flag
+  }
+
+  /** The system cursor is drawn: plain mode only. */
+  private val wantsNativeCursor: Boolean
+    get() = keyboard.plain && !caret.hidden
+
+  /**
+   * The Editor's cursor flag. It also gates the insertion handle (the
+   * teardrop under the caret), so the overlay modes keep it on and hide the
+   * cursor with [cursorDrawable] instead - from API 29, where the drawable can
+   * be set. Below that the flag is the only way to hide the cursor, and the
+   * overlay field goes without the handle, as before. Right-to-left as well:
+   * the edit text does not follow the drawn glyphs there (see
+   * [followOverlayGeometry]), so the handle would sit at the hidden text, away
+   * from the drawn caret. `caretHidden` turns both off, like a plain
+   * `TextInput`'s.
+   */
+  private val wantsCursorFlag: Boolean
+    get() = !caret.hidden && (keyboard.plain || (cursorDrawable != null && !isRtl))
+
+  /**
+   * Puts the Editor's own cursor flag back to hidden after a touch. Its
+   * magnifier sets that flag to visible when it closes, without going through
+   * `setCursorVisible`, so `isCursorVisible` still reads false and setting it
+   * again would be a no-op: going through true resyncs it. Only where the
+   * flag is meant to be off (below API 29, and `caretHidden`); elsewhere the
+   * hidden [cursorDrawable] keeps the cursor from drawing.
+   */
+  private fun reassertHiddenCursor() {
+    if (wantsCursorFlag) return
+    editText.isCursorVisible = true
+    editText.isCursorVisible = false
+  }
+
+  /**
+   * With the overlay up the selection is drawn under its glyphs (see
+   * `drawContent`): the edit text's own highlight sat at the hidden text's
+   * geometry, beside them. In plain mode the field draws it.
+   */
+  private fun applyHighlightColor() {
+    editText.highlightColor = if (keyboard.plain) caret.selectionColor ?: defaultHighlightColor else Color.TRANSPARENT
+  }
+
+  /** A 2 dp bar in the text colour, for a theme with no `textCursorDrawable`. */
+  private fun defaultCursorDrawable(): android.graphics.drawable.Drawable =
+    android.graphics.drawable.GradientDrawable().apply {
+      setColor(editText.currentTextColor)
+      setSize((2 * density).roundToInt(), 1)
+    }
+
+  /** A cursor drawable that can draw nothing; see [cursorDrawable]. */
+  private class HideableCursor(base: android.graphics.drawable.Drawable) :
+    android.graphics.drawable.DrawableWrapper(base) {
+    var hidden = false
+    override fun draw(canvas: Canvas) {
+      if (!hidden) super.draw(canvas)
+    }
+  }
+
+  /** The edit text's padding start and text size while it follows the overlay; null while it does not. */
+  private var followedGeometry: Pair<Int, Float>? = null
+
+  /**
+   * Lays the hidden edit text's text out under the overlay's body glyphs at
+   * rest: from where the first one is drawn, at the shrunk size. The Editor
+   * places the selection handles, the Cut/Copy/Paste toolbar and the magnifier
+   * from the edit text's layout, which otherwise sat at the start of the
+   * field at full size while the overlay drew the text centred, or shrunk.
+   * Only for a single left-to-right line that is not scrolled; the rest keeps
+   * the edit text's own layout, as before.
+   */
+  private fun followOverlayGeometry(side: Float) {
+    val layout = restingLayout(side)
+    if (keyboard.plain || keyboard.multiline || isRtl || layout.originX < 0f) {
+      if (followedGeometry != null) post { releaseEditTextGeometry() }
+      return
+    }
+    val start = (side + layout.originX + engine.restingCaretX(0).toFloat() * layout.fit).roundToInt()
+    val size = fonts.body.textSize * layout.fit
+    val wanted = start to size
+    if (wanted == followedGeometry) return
+    followedGeometry = wanted
+    // Not from inside a draw: both relayout the edit text.
+    post {
+      if (followedGeometry != wanted) return@post
+      editText.setPadding(start, editText.paddingTop, side.roundToInt(), editText.paddingBottom)
+      editText.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+    }
+  }
+
+  /**
+   * Where the content sits once the current animation settles, in the frame's
+   * box. Shares [contentLayout]'s scratch: read it before the next call.
+   */
+  private fun restingLayout(side: Float): ContentLayout {
+    val boxWidth = max(0, (overlay.width - side * 2f).roundToInt())
+    val boxHeight = max(0, (overlay.height - frameTopInsetPx).roundToInt())
+    return contentLayout(boxWidth, boxHeight, engine.targetWidth().toFloat())
+  }
+
+  /** Back to the edit text's own layout (`applyEditTextLayout`). */
+  private fun releaseEditTextGeometry() {
+    if (followedGeometry == null) return
+    followedGeometry = null
+    applyEditTextLayout()
   }
 
   private fun inputMethodManager(): InputMethodManager? =
@@ -1680,15 +1812,18 @@ class NitroInputView(context: Context) : FrameLayout(context) {
 
   /** Nearest glyph boundary to a tap, as a UTF-16 offset into the edit text. */
   private fun offsetForTap(x: Float): Int {
-    val layout = contentLayout(overlay.width, overlay.height, contentWidth)
-    val contentX = (x - layout.originX) / layout.fit
+    // On the settled layout: a tap while the glyphs are still moving lands on
+    // the glyph that will be there, as the caret and the handles do.
+    val side = frameSideInsetPx
+    val layout = restingLayout(side)
+    val contentX = (x - side - layout.originX) / layout.fit
     val bodyCount = engine.bodyCount()
     val current = editText.text?.toString() ?: ""
     val limit = min(bodyCount, current.codePointCount(0, current.length))
     var best = 0
     var bestDistance = Float.MAX_VALUE
     for (index in 0..limit) {
-      val distance = abs(engine.caretX(index).toFloat() - contentX)
+      val distance = abs(engine.restingCaretX(index).toFloat() - contentX)
       if (distance < bestDistance) {
         bestDistance = distance
         best = index
@@ -1875,6 +2010,8 @@ class NitroInputView(context: Context) : FrameLayout(context) {
     // The overlay resolves `AUTO` at draw time, and the engine mirrors the
     // affixes; the frame's label and the plain affixes resolve themselves.
     engine.setRightToLeft(layoutDirection == LAYOUT_DIRECTION_RTL)
+    // The insertion handle is off for right-to-left (`wantsCursorFlag`).
+    applyNativeCursor()
     overlay.invalidate()
     invalidate()
   }
@@ -1928,6 +2065,7 @@ class NitroInputView(context: Context) : FrameLayout(context) {
     val top = frameTopInsetPx
     val boxWidth = max(0, (view.width - side * 2f).roundToInt())
     val boxHeight = max(0, (view.height - top).roundToInt())
+    followOverlayGeometry(side)
     val layout = contentLayout(boxWidth, boxHeight, contentWidth, trackCaret = true)
     val lineHeight = f.lineHeight
     val textColor = resolvedTextColor
@@ -1942,6 +2080,17 @@ class NitroInputView(context: Context) : FrameLayout(context) {
     }
     canvas.translate(side + layout.originX, top + layout.originY)
     canvas.scale(layout.fit, layout.fit)
+
+    // The selection, under the glyphs it covers.
+    val selStart = min(editText.selectionStart, editText.selectionEnd)
+    val selEnd = max(editText.selectionStart, editText.selectionEnd)
+    if (editText.hasFocus() && selStart >= 0 && selStart != selEnd) {
+      val bodyCount = engine.bodyCount()
+      val from = engine.caretX(codePointIndex(text, selStart).coerceIn(0, bodyCount)).toFloat()
+      val to = engine.caretX(codePointIndex(text, selEnd).coerceIn(0, bodyCount)).toFloat()
+      selectionPaint.color = caret.selectionColor ?: defaultHighlightColor
+      canvas.drawRect(min(from, to), 0f, max(from, to), lineHeight, selectionPaint)
+    }
 
     for (g in glyphs) {
       if (g.opacity <= 0f) continue

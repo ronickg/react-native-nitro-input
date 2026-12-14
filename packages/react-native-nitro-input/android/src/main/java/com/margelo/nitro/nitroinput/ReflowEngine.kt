@@ -37,6 +37,8 @@ class ReflowEngine {
   external fun targetWidth(): Double
   external fun bodyCount(): Int
   external fun caretX(index: Int): Double
+  /** [caretX] once the current animation has settled. */
+  external fun restingCaretX(index: Int): Double
   external fun reset()
   /**
    * Fills [out] with `[count, contentWidth, targetWidth, then per glyph: id,

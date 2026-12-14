@@ -137,6 +137,45 @@ AmountFormatter::Raw AmountFormatter::rawOf(const std::vector<uint32_t>& formatt
   return raw;
 }
 
+int AmountFormatter::pastedDecimalAt(const std::vector<uint32_t>& text, bool replacesAll) const {
+  if (fractionDigits_ <= 0) return -1;
+  // The marks that can be a decimal point; any other separator (a space, an
+  // apostrophe) only groups.
+  int last = -1;
+  int count = 0;
+  bool mixed = false;
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (!isTypedDecimal(text[i])) continue;
+    if (last >= 0 && text[static_cast<size_t>(last)] != text[i]) mixed = true;
+    last = static_cast<int>(i);
+    ++count;
+  }
+  if (last < 0) return -1;
+  // Both '.' and ',': the last one is the decimal ("1.234,56", "1,234.56"),
+  // unless it repeats ("1.234,567,890" has none).
+  if (mixed) {
+    for (int i = 0; i < last; ++i) {
+      if (text[static_cast<size_t>(i)] == text[static_cast<size_t>(last)]) return -1;
+    }
+    return last;
+  }
+  // One mark, repeated: it groups ("1.234.567").
+  if (count > 1) return -1;
+  // One mark, once. The locale's decimal is the decimal. The locale's grouping
+  // groups in a fragment pasted into an amount ("9,9" into "1,234"). Pasted
+  // as the whole amount, it groups only where it could: 1-3 digits, the mark,
+  // then exactly 3 ("1.234" in es-AR is 1234); otherwise it is the decimal
+  // ("12345.67", "1.5").
+  const uint32_t mark = text[static_cast<size_t>(last)];
+  if (!isGrouping(mark)) return last;
+  if (!replacesAll) return -1;
+  int before = 0;
+  for (int i = last - 1; i >= 0 && isDigit(text[static_cast<size_t>(i)]); --i) ++before;
+  int after = 0;
+  for (size_t i = static_cast<size_t>(last) + 1; i < text.size() && isDigit(text[i]); ++i) ++after;
+  return (before >= 1 && before <= 3 && after == 3) ? -1 : last;
+}
+
 AmountFormatter::Edit AmountFormatter::applyEdit(const std::string& current, int start, int end, const std::string& replacement) const {
   auto cur = decode(current);
   // A sign is a property of the value, not something the keyboard can type:
@@ -165,16 +204,23 @@ AmountFormatter::Edit AmountFormatter::applyEdit(const std::string& current, int
   const int rawEnd = rawOf(cur, end).caret;
 
   // A single typed '.' or ',' is the decimal whatever the locale (Numora's
-  // rule). In a pasted string the grouping separator is a grouping separator:
-  // "12,345.67" pasted into a US field must not become 12.34.
+  // rule). A pasted string says by its own shape which mark is its decimal
+  // (see `pastedDecimalAt`): "12,345.67" pasted into a US field must not
+  // become 12.34, nor "12345.67" pasted where '.' groups (es-AR) 1.234.567.
   const bool pasted = rep.size() > 1;
+  const bool replacesAll = rawStart == 0 && rawEnd == static_cast<int>(full.chars.size());
+  const int pastedDecimal = pasted ? pastedDecimalAt(rep, replacesAll) : -1;
   std::vector<uint32_t> accepted;
   bool typedDecimal = false;
-  for (uint32_t c : rep) {
+  for (size_t i = 0; i < rep.size(); ++i) {
+    const uint32_t c = rep[i];
     if (isDigit(c)) {
       accepted.push_back(c);
-    } else if (pasted && isGrouping(c)) {
-      continue;
+    } else if (pasted) {
+      if (static_cast<int>(i) == pastedDecimal) {
+        accepted.push_back(decimal_);
+        typedDecimal = true;
+      }
     } else if (isTypedDecimal(c) && !typedDecimal) {
       accepted.push_back(decimal_);
       typedDecimal = true;
