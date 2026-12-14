@@ -34,7 +34,9 @@
   (API 29+) the overlay modes now get the insertion handle (the teardrop
   under the caret) like a plain `EditText`; it drags the caret over the drawn
   glyphs. The cursor itself stays hidden by its drawable, so the flag that
-  also gates the handle can stay on.
+  also gates the handle can stay on. Right-to-left overlay fields keep the
+  flag off (no insertion handle, as before): their hidden `EditText` does not
+  follow the drawn glyphs, so the handle would sit away from the drawn caret.
 - **A pasted amount reads its own decimal point.** In a locale where '.'
   groups and ',' is the decimal (es-AR, de-DE), pasting "12345.67" dropped the
   '.' as a grouping separator and gave 1.234.567, 100 times too much. A paste

@@ -1220,11 +1220,14 @@ class NitroInputView(context: Context) : FrameLayout(context) {
    * teardrop under the caret), so the overlay modes keep it on and hide the
    * cursor with [cursorDrawable] instead - from API 29, where the drawable can
    * be set. Below that the flag is the only way to hide the cursor, and the
-   * overlay field goes without the handle, as before. `caretHidden` turns both
-   * off, like a plain `TextInput`'s.
+   * overlay field goes without the handle, as before. Right-to-left as well:
+   * the edit text does not follow the drawn glyphs there (see
+   * [followOverlayGeometry]), so the handle would sit at the hidden text, away
+   * from the drawn caret. `caretHidden` turns both off, like a plain
+   * `TextInput`'s.
    */
   private val wantsCursorFlag: Boolean
-    get() = !caret.hidden && (keyboard.plain || cursorDrawable != null)
+    get() = !caret.hidden && (keyboard.plain || (cursorDrawable != null && !isRtl))
 
   /**
    * Puts the Editor's own cursor flag back to hidden after a touch. Its
@@ -2007,6 +2010,8 @@ class NitroInputView(context: Context) : FrameLayout(context) {
     // The overlay resolves `AUTO` at draw time, and the engine mirrors the
     // affixes; the frame's label and the plain affixes resolve themselves.
     engine.setRightToLeft(layoutDirection == LAYOUT_DIRECTION_RTL)
+    // The insertion handle is off for right-to-left (`wantsCursorFlag`).
+    applyNativeCursor()
     overlay.invalidate()
     invalidate()
   }
