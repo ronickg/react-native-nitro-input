@@ -2355,6 +2355,29 @@ final class NitroInputView: UIView {
     return field.position(from: field.beginningOfDocument, offset: utf16)
   }
 
+  /// The line box between two text offsets (UTF-16, as `UITextInput` counts
+  /// them) where the overlay draws them, in this view's coordinates: a
+  /// selection's highlight, a caret's rect, the edit menu's anchor. `nil`
+  /// without the overlay, where the field's own geometry is the drawn one.
+  ///
+  /// The hidden field lays its text out at the full font size, from its own
+  /// edge; the overlay may shrink it (`shrinkToFit`), centre it, or reflow it.
+  /// Selection drawn from the field's geometry sat beside the glyphs.
+  fileprivate func overlayRect(fromUTF16 start: Int, toUTF16 end: Int) -> CGRect? {
+    guard !traits.plain, engine.hasText() else { return nil }
+    let bodyCount = Int(engine.bodyCount())
+    func x(_ utf16: Int) -> CGFloat {
+      let index = min(max(0, Self.codePointOffset(in: text, utf16: utf16)), bodyCount)
+      return placement.origin.x + CGFloat(engine.caretX(Int32(index))) * placement.scale
+    }
+    let x0 = x(start)
+    let x1 = x(end)
+    return CGRect(
+      x: min(x0, x1), y: placement.origin.y,
+      width: abs(x1 - x0), height: fonts.lineHeight * placement.scale
+    )
+  }
+
   // MARK: - Hidden field
 
   /// The system field: invisible text, no caret, our insets, our hit mapping.
@@ -2526,12 +2549,45 @@ final class NitroInputView: UIView {
     }
 
     override func caretRect(for position: UITextPosition) -> CGRect {
-      let rect = super.caretRect(for: position)
-      guard hidesNativeCaret else { return rect }
+      var rect = super.caretRect(for: position)
+      // Where the overlay draws the caret, so the loupe, the edit menu (a tap
+      // on the caret) and a handle drag start from the drawn glyphs.
+      if let drawn = overlayRect(from: position, to: position) {
+        rect = CGRect(x: drawn.minX, y: drawn.minY, width: rect.width, height: drawn.height)
+      }
+      // From iOS 17 the caret is hidden by its cursor view (`SystemCaret`), and
+      // UIKit decides whether a tap is on the caret (which opens the edit
+      // menu) from this rect: it keeps its width there.
+      guard hidesNativeCaret, !SystemCaret.hidesCursorView else { return rect }
       // Zero width hides it; the full height is what keyboard-controller
       // scrolls to (the caret's bottom edge), so the whole line clears the
       // keyboard rather than only its top.
       return CGRect(x: rect.minX, y: rect.minY, width: 0, height: rect.height)
+    }
+
+    // The selection highlight, its handles and the edit menu are placed from
+    // these: on the overlay's glyphs, not the hidden text.
+    override func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
+      guard let drawn = overlayRect(from: range.start, to: range.end) else {
+        return super.selectionRects(for: range)
+      }
+      return [OverlaySelectionRect(rect: drawn)]
+    }
+
+    override func firstRect(for range: UITextRange) -> CGRect {
+      overlayRect(from: range.start, to: range.end) ?? super.firstRect(for: range)
+    }
+
+    /// `owner.overlayRect` for two positions, in `textInputView`'s coordinates
+    /// (the internal text canvas, which scrolls on its own), as `UITextInput`
+    /// geometry is.
+    private func overlayRect(from start: UITextPosition, to end: UITextPosition) -> CGRect? {
+      guard let owner,
+            let rect = owner.overlayRect(
+              fromUTF16: offset(from: beginningOfDocument, to: start),
+              toUTF16: offset(from: beginningOfDocument, to: end)
+            ) else { return nil }
+      return owner.convert(rect, to: textInputView)
     }
 
     override func textRect(forBounds bounds: CGRect) -> CGRect {
@@ -2608,6 +2664,19 @@ final class NitroInputView: UIView {
   }
 }
 
+// MARK: - Overlay selection
+
+/// One line of selection, where the overlay draws it (see `overlayRect`).
+private final class OverlaySelectionRect: UITextSelectionRect {
+  private let drawn: CGRect
+  init(rect: CGRect) { drawn = rect }
+  override var rect: CGRect { drawn }
+  override var writingDirection: NSWritingDirection { .natural }
+  override var containsStart: Bool { true }
+  override var containsEnd: Bool { true }
+  override var isVertical: Bool { false }
+}
+
 // MARK: - System caret
 
 /// Hides UIKit's own caret on a text input while keeping its selection.
@@ -2621,6 +2690,12 @@ final class NitroInputView: UIView {
 /// caret on every path, and leaves the highlight and handles (the selection)
 /// alone - unlike clearing `tintColor`, which would hide those too.
 fileprivate enum SystemCaret {
+  /// Whether `apply` can hide the caret (iOS 17+, where UIKit draws it with a cursor view).
+  static var hidesCursorView: Bool {
+    if #available(iOS 17.0, *) { return true }
+    return false
+  }
+
   static func apply(hidden: Bool, in view: UIView) {
     guard #available(iOS 17.0, *) else { return }
     guard let interaction = displayInteraction(in: view, depth: 0) else { return }
@@ -2656,8 +2731,11 @@ fileprivate enum SystemCaret {
     init(original: UIView & UITextCursorView) {
       self.original = original
       super.init(frame: .zero)
+      // Not hidden: UIKit reads a hidden cursor as no caret at all (no edit
+      // menu from a tap on it). It has no background and no content, so there
+      // is nothing to see.
       isUserInteractionEnabled = false
-      isHidden = true
+      backgroundColor = .clear
     }
 
     @available(*, unavailable)

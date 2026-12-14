@@ -9,8 +9,24 @@
   new caret position (in `selectionColor`), beside the overlay caret still
   sliding with the reflowing glyphs. The interaction's cursor view is now
   swapped for one that draws nothing while the native caret is meant to be
-  hidden (the overlay modes, and `caretHidden`); the selection highlight and
-  handles are untouched. `plain` mode gets the system caret back as before.
+  hidden (the overlay modes, and `caretHidden`). `plain` mode gets the system
+  caret back as before.
+- **Selection in `transition="reflow"` sits on the drawn glyphs.** The
+  selection highlight, its handles, the edit menu (Cut/Copy/Paste/Select All)
+  and the magnifier were placed from the hidden native text, which is laid out
+  at the start of the field at full size, while the overlay draws the text
+  centred, behind a prefix or shrunk to fit. On iOS, `caretRect(for:)`,
+  `selectionRects(for:)` and `firstRect(for:)` now answer with the overlay's
+  geometry; a tap on the caret opens the edit menu again. On Android the
+  overlay draws the highlight under its glyphs, and the hidden `EditText`
+  follows the drawn text's start and size, so the Editor places its handles,
+  toolbar and magnifier on them (single-line, left-to-right, unscrolled text;
+  the rest keeps the previous layout).
+- **Android: the system cursor stays hidden in the overlay modes.** After a
+  selection handle was dragged, the Editor's magnifier turned the `EditText`'s
+  cursor back on without going through `setCursorVisible`, and it drew beside
+  the overlay caret from then on. The cursor drawable is now one that draws
+  nothing while hidden (API 29+), and the flag is put back after every touch.
 
 ## 0.4.5
 
