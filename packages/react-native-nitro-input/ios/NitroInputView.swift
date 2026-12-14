@@ -2404,7 +2404,18 @@ final class NitroInputView: UIView {
     }
 
     var hidesNativeCaret = false {
-      didSet { if hidesNativeCaret != oldValue { setNeedsDisplay() } }
+      didSet {
+        guard hidesNativeCaret != oldValue else { return }
+        setNeedsDisplay()
+        SystemCaret.apply(hidden: hidesNativeCaret, in: self)
+      }
+    }
+
+    // UIKit builds the selection display when the view first takes focus, and
+    // can rebuild it; hide its caret again whenever it may be new.
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      if hidesNativeCaret { SystemCaret.apply(hidden: true, in: self) }
     }
 
     /// Set while a paste is applied: a pasted line break is text and goes in,
@@ -2479,7 +2490,19 @@ final class NitroInputView: UIView {
     var contextMenuHidden: Bool = false
     /// The reflow overlay draws its own caret, so the field's is collapsed away.
     /// In `plain` mode there is no overlay and the system caret is the caret.
-    var hidesNativeCaret: Bool = true
+    var hidesNativeCaret: Bool = true {
+      didSet {
+        guard hidesNativeCaret != oldValue else { return }
+        SystemCaret.apply(hidden: hidesNativeCaret, in: self)
+      }
+    }
+
+    // UIKit builds the selection display when the field first takes focus, and
+    // can rebuild it; hide its caret again whenever it may be new.
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      if hidesNativeCaret { SystemCaret.apply(hidden: true, in: self) }
+    }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
       if contextMenuHidden { return false }
@@ -2582,6 +2605,65 @@ final class NitroInputView: UIView {
       if compare(position, to: range.end) == .orderedDescending { return range.end }
       return position
     }
+  }
+}
+
+// MARK: - System caret
+
+/// Hides UIKit's own caret on a text input while keeping its selection.
+///
+/// Before iOS 17 a zero-width `caretRect(for:)` was enough. From iOS 17 UIKit
+/// draws the caret with `UITextSelectionDisplayInteraction.cursorView`, which
+/// right after an edit is laid out at the new caret position before (or without)
+/// asking `caretRect(for:)`: for about 0.1 s after every keystroke the system
+/// caret showed in the field's `tintColor`, beside the overlay's own caret.
+/// Swapping the interaction's cursor view for one that draws nothing hides the
+/// caret on every path, and leaves the highlight and handles (the selection)
+/// alone - unlike clearing `tintColor`, which would hide those too.
+fileprivate enum SystemCaret {
+  static func apply(hidden: Bool, in view: UIView) {
+    guard #available(iOS 17.0, *) else { return }
+    guard let interaction = displayInteraction(in: view, depth: 0) else { return }
+    let current = interaction.cursorView
+    if hidden {
+      guard !(current is NoCursorView) else { return }
+      interaction.cursorView = NoCursorView(original: current)
+    } else if let blank = current as? NoCursorView {
+      interaction.cursorView = blank.original
+    }
+  }
+
+  @available(iOS 17.0, *)
+  private static func displayInteraction(in view: UIView, depth: Int) -> UITextSelectionDisplayInteraction? {
+    for interaction in view.interactions {
+      if let display = interaction as? UITextSelectionDisplayInteraction { return display }
+    }
+    // It can sit on an internal subview rather than the input itself.
+    guard depth < 3 else { return nil }
+    for subview in view.subviews {
+      if let found = displayInteraction(in: subview, depth: depth + 1) { return found }
+    }
+    return nil
+  }
+
+  /// A cursor view with nothing to draw. Keeps the real one to hand back when
+  /// the system caret is wanted again (`plain`, `caretHidden` off).
+  @available(iOS 17.0, *)
+  private final class NoCursorView: UIView, UITextCursorView {
+    let original: UIView & UITextCursorView
+    var isBlinking = false
+
+    init(original: UIView & UITextCursorView) {
+      self.original = original
+      super.init(frame: .zero)
+      isUserInteractionEnabled = false
+      isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func resetBlinkAnimation() {}
   }
 }
 

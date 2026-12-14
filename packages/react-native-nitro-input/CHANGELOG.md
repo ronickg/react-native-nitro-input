@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **iOS: no second caret after an edit in `transition="reflow"`.** The overlay
+  draws its own caret and hid UIKit's with a zero-width `caretRect(for:)`. From
+  iOS 17 UIKit draws its caret with `UITextSelectionDisplayInteraction`'s
+  `cursorView`, which right after every keystroke showed for about 0.1 s at the
+  new caret position (in `selectionColor`), beside the overlay caret still
+  sliding with the reflowing glyphs. The interaction's cursor view is now
+  swapped for one that draws nothing while the native caret is meant to be
+  hidden (the overlay modes, and `caretHidden`); the selection highlight and
+  handles are untouched. `plain` mode gets the system caret back as before.
+
 ## 0.4.5
 
 - **Android: debug builds link against react-native-worklets 0.14.** From
