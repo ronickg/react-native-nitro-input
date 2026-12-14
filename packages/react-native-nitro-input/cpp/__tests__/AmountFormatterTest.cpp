@@ -250,6 +250,35 @@ static void setFormatClampsItsArguments() {
   CHECK_EQ_STR(same.format(1234.5), "1234.5");
 }
 
+// MARK: - Paste
+
+static void pasteReadsTheStringsOwnDecimal() {
+  // es-AR: '.' groups, ',' is the decimal. A pasted "12345.67" is
+  // 12345.67, not 1234567.
+  AmountFormatter ar;
+  ar.setFormat(2, 15, ".", ",");
+  CHECK_EQ_STR(ar.applyEdit("", 0, 0, "12345.67").text, "12.345,67");
+  CHECK_EQ_STR(ar.applyEdit("", 0, 0, "12345,67").text, "12.345,67");
+  CHECK_EQ_STR(ar.applyEdit("", 0, 0, "12.345,67").text, "12.345,67");
+  CHECK_EQ_STR(ar.applyEdit("", 0, 0, "12,345.67").text, "12.345,67");
+  CHECK_EQ_STR(ar.applyEdit("", 0, 0, "1.234.567").text, "1.234.567");
+  CHECK_EQ_STR(ar.applyEdit("", 0, 0, "1.234").text, "1.234"); // grouped: 1234
+  CHECK_EQ_STR(ar.applyEdit("", 0, 0, "1.5").text, "1,5");
+  CHECK_EQ_STR(ar.applyEdit("", 0, 0, "$ 12345.67").text, "12.345,67");
+  // Pasted over the whole amount (a select-all), the same.
+  CHECK_EQ_STR(ar.applyEdit("9.876", 0, 5, "12345.67").text, "12.345,67");
+  // A single typed '.' is still the decimal.
+  CHECK_EQ_STR(ar.applyEdit("12", 2, 2, ".").text, "12,");
+
+  // en-US keeps reading its own grouping as grouping.
+  const auto us = usFormatter();
+  CHECK_EQ_STR(us.applyEdit("", 0, 0, "12,345.67").text, "12,345.67");
+  CHECK_EQ_STR(us.applyEdit("", 0, 0, "1,234").text, "1,234");
+  CHECK_EQ_STR(us.applyEdit("", 0, 0, "1.234,56").text, "1,234.56");
+  CHECK_EQ_STR(us.applyEdit("", 0, 0, "1,234,567").text, "1,234,567");
+  CHECK_EQ_STR(us.applyEdit("", 0, 0, "12345,67").text, "12,345.67");
+}
+
 // MARK: - Character classification
 
 static void kindOfClassifies() {
@@ -300,6 +329,7 @@ int main() {
   limitsAreEnforced();
   editingPreservesTheSign();
   setFormatClampsItsArguments();
+  pasteReadsTheStringsOwnDecimal();
   kindOfClassifies();
   utf8RoundTrips();
   utf8SeparatorsCanBeMultiByte();

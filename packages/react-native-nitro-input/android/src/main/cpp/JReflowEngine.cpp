@@ -31,6 +31,7 @@ void JReflowEngine::registerNatives() {
       makeNativeMethod("targetWidth", JReflowEngine::targetWidth),
       makeNativeMethod("bodyCount", JReflowEngine::bodyCount),
       makeNativeMethod("caretX", JReflowEngine::caretX),
+      makeNativeMethod("restingCaretX", JReflowEngine::restingCaretX),
       makeNativeMethod("reset", JReflowEngine::reset),
       makeNativeMethod("frameInto", JReflowEngine::frameInto),
       makeNativeMethod("commitLine", JReflowEngine::commitLine),
@@ -96,6 +97,10 @@ int JReflowEngine::bodyCount() {
 
 double JReflowEngine::caretX(int index) {
   return engine_.caretX(index);
+}
+
+double JReflowEngine::restingCaretX(int index) {
+  return engine_.restingCaretX(index);
 }
 
 void JReflowEngine::reset() {

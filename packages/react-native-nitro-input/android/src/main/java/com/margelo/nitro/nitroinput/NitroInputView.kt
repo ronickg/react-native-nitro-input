@@ -1207,21 +1207,35 @@ class NitroInputView(context: Context) : FrameLayout(context) {
       if (visible) caret.color?.let { color -> it.setTint(color) } ?: it.setTintList(null)
       editText.invalidate()
     }
-    if (editText.isCursorVisible != visible) editText.isCursorVisible = visible
+    val flag = wantsCursorFlag
+    if (editText.isCursorVisible != flag) editText.isCursorVisible = flag
   }
 
+  /** The system cursor is drawn: plain mode only. */
   private val wantsNativeCursor: Boolean
     get() = keyboard.plain && !caret.hidden
+
+  /**
+   * The Editor's cursor flag. It also gates the insertion handle (the
+   * teardrop under the caret), so the overlay modes keep it on and hide the
+   * cursor with [cursorDrawable] instead - from API 29, where the drawable can
+   * be set. Below that the flag is the only way to hide the cursor, and the
+   * overlay field goes without the handle, as before. `caretHidden` turns both
+   * off, like a plain `TextInput`'s.
+   */
+  private val wantsCursorFlag: Boolean
+    get() = !caret.hidden && (keyboard.plain || cursorDrawable != null)
 
   /**
    * Puts the Editor's own cursor flag back to hidden after a touch. Its
    * magnifier sets that flag to visible when it closes, without going through
    * `setCursorVisible`, so `isCursorVisible` still reads false and setting it
-   * again would be a no-op: going through true resyncs it. Hidden, the Editor
-   * also keeps its insertion handle off, as it is on a plain tap.
+   * again would be a no-op: going through true resyncs it. Only where the
+   * flag is meant to be off (below API 29, and `caretHidden`); elsewhere the
+   * hidden [cursorDrawable] keeps the cursor from drawing.
    */
   private fun reassertHiddenCursor() {
-    if (wantsNativeCursor) return
+    if (wantsCursorFlag) return
     editText.isCursorVisible = true
     editText.isCursorVisible = false
   }
@@ -1263,12 +1277,13 @@ class NitroInputView(context: Context) : FrameLayout(context) {
    * Only for a single left-to-right line that is not scrolled; the rest keeps
    * the edit text's own layout, as before.
    */
-  private fun followOverlayGeometry(layout: ContentLayout, side: Float) {
+  private fun followOverlayGeometry(side: Float) {
+    val layout = restingLayout(side)
     if (keyboard.plain || keyboard.multiline || isRtl || layout.originX < 0f) {
       if (followedGeometry != null) post { releaseEditTextGeometry() }
       return
     }
-    val start = (side + layout.originX + engine.caretX(0).toFloat() * layout.fit).roundToInt()
+    val start = (side + layout.originX + engine.restingCaretX(0).toFloat() * layout.fit).roundToInt()
     val size = fonts.body.textSize * layout.fit
     val wanted = start to size
     if (wanted == followedGeometry) return
@@ -1279,6 +1294,16 @@ class NitroInputView(context: Context) : FrameLayout(context) {
       editText.setPadding(start, editText.paddingTop, side.roundToInt(), editText.paddingBottom)
       editText.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
     }
+  }
+
+  /**
+   * Where the content sits once the current animation settles, in the frame's
+   * box. Shares [contentLayout]'s scratch: read it before the next call.
+   */
+  private fun restingLayout(side: Float): ContentLayout {
+    val boxWidth = max(0, (overlay.width - side * 2f).roundToInt())
+    val boxHeight = max(0, (overlay.height - frameTopInsetPx).roundToInt())
+    return contentLayout(boxWidth, boxHeight, engine.targetWidth().toFloat())
   }
 
   /** Back to the edit text's own layout (`applyEditTextLayout`). */
@@ -1784,15 +1809,18 @@ class NitroInputView(context: Context) : FrameLayout(context) {
 
   /** Nearest glyph boundary to a tap, as a UTF-16 offset into the edit text. */
   private fun offsetForTap(x: Float): Int {
-    val layout = contentLayout(overlay.width, overlay.height, contentWidth)
-    val contentX = (x - layout.originX) / layout.fit
+    // On the settled layout: a tap while the glyphs are still moving lands on
+    // the glyph that will be there, as the caret and the handles do.
+    val side = frameSideInsetPx
+    val layout = restingLayout(side)
+    val contentX = (x - side - layout.originX) / layout.fit
     val bodyCount = engine.bodyCount()
     val current = editText.text?.toString() ?: ""
     val limit = min(bodyCount, current.codePointCount(0, current.length))
     var best = 0
     var bestDistance = Float.MAX_VALUE
     for (index in 0..limit) {
-      val distance = abs(engine.caretX(index).toFloat() - contentX)
+      val distance = abs(engine.restingCaretX(index).toFloat() - contentX)
       if (distance < bestDistance) {
         bestDistance = distance
         best = index
@@ -2032,8 +2060,8 @@ class NitroInputView(context: Context) : FrameLayout(context) {
     val top = frameTopInsetPx
     val boxWidth = max(0, (view.width - side * 2f).roundToInt())
     val boxHeight = max(0, (view.height - top).roundToInt())
+    followOverlayGeometry(side)
     val layout = contentLayout(boxWidth, boxHeight, contentWidth, trackCaret = true)
-    followOverlayGeometry(layout, side)
     val lineHeight = f.lineHeight
     val textColor = resolvedTextColor
     val placeholderColor = resolvedPlaceholderColor

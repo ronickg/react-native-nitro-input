@@ -2340,11 +2340,12 @@ final class NitroInputView: UIView {
     guard !traits.plain, engine.hasText() else { return nil }
     let bodyCount = Int(engine.bodyCount())
     let textCount = text.unicodeScalars.count
-    let contentX = (point.x - placement.origin.x) / max(placement.scale, 0.0001)
+    let resting = restingPlacement()
+    let contentX = (point.x - resting.origin.x) / max(resting.scale, 0.0001)
     var best = 0
     var bestDistance = CGFloat.greatestFiniteMagnitude
     for index in 0...bodyCount {
-      let distance = abs(CGFloat(engine.caretX(Int32(index))) - contentX)
+      let distance = abs(CGFloat(engine.restingCaretX(Int32(index))) - contentX)
       if distance < bestDistance {
         bestDistance = distance
         best = index
@@ -2366,16 +2367,45 @@ final class NitroInputView: UIView {
   fileprivate func overlayRect(fromUTF16 start: Int, toUTF16 end: Int) -> CGRect? {
     guard !traits.plain, engine.hasText() else { return nil }
     let bodyCount = Int(engine.bodyCount())
+    let resting = restingPlacement()
     func x(_ utf16: Int) -> CGFloat {
       let index = min(max(0, Self.codePointOffset(in: text, utf16: utf16)), bodyCount)
-      return placement.origin.x + CGFloat(engine.caretX(Int32(index))) * placement.scale
+      return resting.origin.x + CGFloat(engine.restingCaretX(Int32(index))) * resting.scale
     }
     let x0 = x(start)
     let x1 = x(end)
     return CGRect(
-      x: min(x0, x1), y: placement.origin.y,
-      width: abs(x1 - x0), height: fonts.lineHeight * placement.scale
+      x: min(x0, x1), y: resting.origin.y,
+      width: abs(x1 - x0), height: fonts.lineHeight * resting.scale
     )
+  }
+
+  /// Where the content sits once the current reflow settles: what a tap, the
+  /// caret rect and the selection go by, so a tap while the glyphs are still
+  /// moving lands on the glyph that will be there (`placement` follows the
+  /// animation). Content wider than the view keeps its current scroll.
+  private func restingPlacement() -> (origin: CGPoint, scale: CGFloat) {
+    let total = CGFloat(engine.targetWidth())
+    var fit: CGFloat = 1
+    if typography.adjustsFontSizeToFit, bounds.width > 0, total > bounds.width {
+      fit = max(min(1, typography.minimumFontScale), bounds.width / total)
+    }
+    let shown = total * fit
+    let side = frameSideInset
+    let top = frameTopInset
+    let boxWidth = max(0, bounds.width - side * 2)
+    let originX: CGFloat
+    if boxWidth > 0, shown > boxWidth + 0.5 {
+      originX = side - scrollX
+    } else {
+      switch resolvedAlignment {
+      case .auto, .left: originX = side
+      case .center: originX = side + (boxWidth - shown) / 2
+      case .right: originX = side + boxWidth - shown
+      }
+    }
+    let originY = top + (bounds.height - top - fonts.lineHeight * fit) / 2
+    return (CGPoint(x: originX, y: originY), fit)
   }
 
   // MARK: - Hidden field

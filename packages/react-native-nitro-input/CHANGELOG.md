@@ -27,6 +27,22 @@
   cursor back on without going through `setCursorVisible`, and it drew beside
   the overlay caret from then on. The cursor drawable is now one that draws
   nothing while hidden (API 29+), and the flag is put back after every touch.
+- **Reflow mode behaves like a plain field for taps and handles.** A tap, the
+  caret rect, the selection and the handles go by where the glyphs settle,
+  not where they are mid-animation, so a tap during a reflow lands on the
+  glyph that will be there (new `ReflowEngine::restingCaretX`). On Android
+  (API 29+) the overlay modes now get the insertion handle (the teardrop
+  under the caret) like a plain `EditText`; it drags the caret over the drawn
+  glyphs. The cursor itself stays hidden by its drawable, so the flag that
+  also gates the handle can stay on.
+- **A pasted amount reads its own decimal point.** In a locale where '.'
+  groups and ',' is the decimal (es-AR, de-DE), pasting "12345.67" dropped the
+  '.' as a grouping separator and gave 1.234.567, 100 times too much. A paste
+  of the whole amount now goes by the string's shape: with both marks the last
+  one is the decimal; one mark repeated groups ("1.234.567"); one mark once is
+  the decimal unless it is the locale's grouping mark in a valid group
+  ("1.234" in es-AR is still 1234). A fragment pasted into an amount keeps
+  the previous rule. Typing is unchanged.
 
 ## 0.4.5
 

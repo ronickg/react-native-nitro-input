@@ -131,6 +131,12 @@ public:
   /// Left edge of the caret placed before body glyph `index` (`bodyCount()` =
   /// after the last one), following the animation.
   double caretX(int index) const;
+  /// Left edge of the caret before body glyph `index` once the current
+  /// animation has settled: where a tap, the caret rect and the selection
+  /// handles go while the glyphs are still moving, so a tap lands on the glyph
+  /// that will be there. Right-to-left content follows the animation
+  /// (`caretX`), as its mirroring is measured on the drawn frame.
+  double restingCaretX(int index) const;
   bool hasText() const { return committed_; }
 
   void reset();

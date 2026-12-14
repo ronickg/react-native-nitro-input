@@ -866,6 +866,24 @@ void ReflowEngine::setRightToLeft(bool rightToLeft) {
   publish();
 }
 
+double ReflowEngine::restingCaretX(int index) const {
+  if (rightToLeft_) return caretX(index);
+  int seen = 0;
+  double afterPrefix = 0;
+  double afterLast = -1;
+  for (const auto& s : slots_) {
+    if (s.g.exiting) continue;
+    if (s.g.role == Prefix) {
+      afterPrefix = s.toX + s.g.width;
+    } else if (s.g.role == Body) {
+      if (seen == index) return s.toX;
+      afterLast = s.toX + s.g.width;
+      ++seen;
+    }
+  }
+  return afterLast >= 0 ? afterLast : afterPrefix;
+}
+
 double ReflowEngine::caretX(int index) const {
   int seen = 0;
   double afterPrefix = 0;

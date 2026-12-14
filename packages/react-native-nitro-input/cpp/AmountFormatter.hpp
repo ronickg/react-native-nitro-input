@@ -59,6 +59,10 @@ public:
   int kindOf(uint32_t character) const;
   bool isGrouping(uint32_t character) const { return grouping_ != 0 && character == grouping_; }
   bool isDecimal(uint32_t character) const { return character == decimal_; }
+  /// Which character of a pasted string is its decimal point, or -1: by the
+  /// string's own shape, not the locale's grouping mark alone. `replacesAll`:
+  /// the paste is the whole amount, not a fragment inserted into one.
+  int pastedDecimalAt(const std::vector<uint32_t>& text, bool replacesAll) const;
 
   static std::vector<uint32_t> decode(const std::string& utf8);
   static std::string encode(const std::vector<uint32_t>& codePoints);
