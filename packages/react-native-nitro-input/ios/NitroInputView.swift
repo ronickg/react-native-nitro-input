@@ -165,7 +165,7 @@ final class NitroInputView: UIView {
     /// 0 expo, 1 easeOut, 2 easeInOut, 3 linear, 4 spring.
     var easing: Int32 = 0
     var bounce: Double = 0.15
-    /// 0 auto, 1 slide, 2 fade.
+    /// 0 auto, 1 slide, 2 fade, 3 numeric (`ReflowEngine::kEffectNumeric`).
     var effect: Int32 = 0
   }
 
@@ -399,6 +399,33 @@ final class NitroInputView: UIView {
     private var glyphCache: [GlyphKey: NSAttributedString] = [:]
     private var imageCache: [GlyphKey: UIImage] = [:]
     private var inkDescentCache: [GlyphKey: CGFloat] = [:]
+    private struct BlurKey: Hashable {
+      let glyph: GlyphKey
+      let step: Int
+    }
+    private var blurCache: [BlurKey: UIImage] = [:]
+
+    /// The numeric effect's blur at full strength, in line heights of
+    /// gaussian sigma: SwiftUI's own (`RollingEngine::kNumericBlur`).
+    static let numericBlur: CGFloat = 0.08
+    /// Blur steps a swapping glyph goes through, each made once per glyph.
+    static let numericBlurSteps = 12
+
+    /// `image` blurred to `step` of `numericBlurSteps`, padded evenly (the
+    /// full blur's tail on every side, so every step shares the sharp
+    /// image's centre). nil for step 0, or when it cannot be made.
+    func blurredImage(_ text: String, role: GlyphRole, placeholder: Bool, step: Int) -> UIImage? {
+      guard step > 0 else { return nil }
+      let key = BlurKey(glyph: GlyphKey(text: text, role: role, placeholder: placeholder), step: step)
+      if let cached = blurCache[key] { return cached }
+      guard let sharp = image(text, role: role, placeholder: placeholder), let cg = sharp.cgImage else { return nil }
+      let full = lineHeight * Self.numericBlur * renderScale
+      let sigma = full * CGFloat(step) / CGFloat(Self.numericBlurSteps)
+      guard let blurred = GlyphBlur.blur(cg, sigma: sigma, pad: Int(ceil(full * 3))) else { return nil }
+      let image = UIImage(cgImage: blurred, scale: renderScale, orientation: .up)
+      blurCache[key] = image
+      return image
+    }
 
     /// What a shared font set is a pure function of: the typography, the
     /// colours it resolves to under the view's appearance, and the display
@@ -693,6 +720,13 @@ final class NitroInputView: UIView {
     var position = CGPoint(x: CGFloat.nan, y: CGFloat.nan)
     var opacity: Float = -1
     var scale: CGFloat = -1
+    /// The sharp image's size: a blurred one is padded about the same centre.
+    var size: CGSize = .zero
+    /// The blur step the layer shows (0 sharp), and what it would rasterize.
+    var blurStep = 0
+    let text: String
+    let role: GlyphRole
+    let placeholder: Bool
   }
   private var glyphLayers: [Int64: GlyphEntry] = [:]
   private var renderGeneration: UInt = 0
@@ -2190,15 +2224,29 @@ final class NitroInputView: UIView {
     // reaches its bottom edge), glyphs dissolve in the bands as they pass through.
     // When the content is wider than the view it is clipped to the view's
     // edges instead (scrolled like a UITextField), in content coordinates.
-    let band = min(lineHeight / 3, 0.15 * fonts.body.pointSize)
-    let clipLeft: CGFloat
-    let clipRight: CGFloat
+    // The numeric effect's glyphs are not cut at all, as SwiftUI's are not: a
+    // swap travels and blurs past the line box, and the characters leaving a
+    // shrinking value fade where they stood, well past its new width. The box
+    // reaches every glyph and the swap's offset plus its blur, with no band.
+    let numericSwap = timing.effect == 3
+    let band = numericSwap
+      ? lineHeight * CGFloat(0.34 + 3 * FontSet.numericBlur) + 1
+      : min(lineHeight / 3, 0.15 * fonts.body.pointSize)
+    var clipLeft: CGFloat
+    var clipRight: CGFloat
     if scrollX > 0 || (bounds.width > 0 && contentWidth * placement.scale > bounds.width + 0.5) {
       clipLeft = scrollX / max(placement.scale, 0.0001)
       clipRight = (scrollX + bounds.width) / max(placement.scale, 0.0001)
     } else {
       clipLeft = -lineHeight
       clipRight = max(contentWidth, 1) + lineHeight
+      if numericSwap {
+        for i in 0..<Int(engine.glyphCount()) {
+          let g = engine.glyphAt(Int32(i))
+          clipLeft = min(clipLeft, CGFloat(g.x) - lineHeight)
+          clipRight = max(clipRight, CGFloat(g.x + g.width) + lineHeight)
+        }
+      }
     }
     let pad = -clipLeft
     let clipFrame = CGRect(x: clipLeft, y: -band, width: max(clipRight - clipLeft, 1), height: lineHeight + 2 * band)
@@ -2206,7 +2254,7 @@ final class NitroInputView: UIView {
       clipLayer.frame = clipFrame
       edgeMask.frame = clipLayer.bounds
     }
-    let fade = band / max(lineHeight + 2 * band, 1)
+    let fade = numericSwap ? 0 : band / max(lineHeight + 2 * band, 1)
     if fade != edgeFade {
       edgeMask.locations = [0, NSNumber(value: Double(fade)), NSNumber(value: Double(1 - fade)), 1]
       edgeFade = fade
@@ -2230,18 +2278,33 @@ final class NitroInputView: UIView {
         let text = Self.glyphText(g.character)
         let glyphLayer = QuietLayer()
         glyphLayer.contentsScale = fonts.renderScale
+        var size = CGSize.zero
         if let image = fonts.image(text, role: role, placeholder: g.placeholder) {
           glyphLayer.contents = image.cgImage
           glyphLayer.bounds = CGRect(origin: .zero, size: image.size)
+          size = image.size
         }
         clipLayer.addSublayer(glyphLayer)
         glyphLayers[g.id] = GlyphEntry(layer: glyphLayer, topOffset: fonts.top(for: role, text: text, lineTop: 0),
-                                       leftInset: fonts.metrics.inset(of: text, role: role), generation: generation)
+                                       leftInset: fonts.metrics.inset(of: text, role: role), generation: generation,
+                                       size: size, text: text, role: role, placeholder: g.placeholder)
         index = glyphLayers.index(forKey: g.id)!
       }
       let entry = glyphLayers.values[index]
       let glyphLayer = entry.layer
-      let size = glyphLayer.bounds.size
+      let size = entry.size
+      // The numeric effect's blur, stepped: each step is rasterized once.
+      let blurStep = g.blur > 0.001 ? min(FontSet.numericBlurSteps, Int(ceil(g.blur * Double(FontSet.numericBlurSteps)))) : 0
+      if blurStep != entry.blurStep {
+        let image = blurStep > 0
+          ? fonts.blurredImage(entry.text, role: entry.role, placeholder: entry.placeholder, step: blurStep)
+          : fonts.image(entry.text, role: entry.role, placeholder: entry.placeholder)
+        if let image {
+          glyphLayer.contents = image.cgImage
+          glyphLayer.bounds = CGRect(origin: .zero, size: image.size)
+        }
+        glyphLayers.values[index].blurStep = blurStep
+      }
       let top = band + entry.topOffset + CGFloat(g.y) * lineHeight
       let position = CGPoint(x: pad + CGFloat(g.x) + entry.leftInset + size.width / 2, y: top + size.height / 2)
       if position != entry.position {

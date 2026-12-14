@@ -18,7 +18,8 @@ import com.facebook.proguard.annotations.DoNotStrip
 enum class NitroInputEffect(@DoNotStrip @Keep val value: Int) {
   AUTO(0),
   SLIDE(1),
-  FADE(2);
+  FADE(2),
+  NUMERICTEXT(3);
 
   companion object
 }

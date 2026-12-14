@@ -44,7 +44,20 @@ public:
   /// Where a glyph sits. Prefix and suffix are static decorations around the editable body.
   enum Role : int { Prefix = 0, Body = 1, Suffix = 2 };
   // Easing: 0 expo (cubic-bezier 0.19, 1, 0.22, 1), 1 easeOut, 2 easeInOut, 3 linear, 4 spring.
-  // Effect: 0 auto (digits/separators slide, text fades), 1 slide, 2 fade.
+  // Effect: 0 auto (digits/separators slide, text fades), 1 slide, 2 fade,
+  // 3 numeric: SwiftUI's `.contentTransition(.numericText())`, the number
+  // view's numeric transition (RollingEngine::kNumeric*) applied to the
+  // field's characters. A character that arrives grows in from 0.4 and out of
+  // a blur, rising from below when the value grew (sinking from above when it
+  // shrank); one that leaves shrinks, blurs and travels on the other way; the
+  // rest glide on the same underdamped position spring. The easing and
+  // bounce are not consulted, as SwiftUI's own transition does not consult
+  // its animation; the duration is the spring's settling time.
+  static constexpr int kEffectNumeric = 3;
+  /// The numeric effect's cascade, as a fraction of the duration: the changed
+  /// columns start spread over it from the left (150 ms at the default 480,
+  /// measured off SwiftUI's numeric text; the number view's `stagger`).
+  static constexpr double kNumericStagger = 0.3125;
 
   struct Glyph {
     /// Stable identity across updates; a renderer keeps one layer per id.
@@ -67,6 +80,9 @@ public:
     double scale;
     /// On its way out: drawn, but not part of the text.
     bool exiting;
+    /// Blur, 0 (sharp) to 1 (`RollingEngine::kNumericBlur` line heights of
+    /// gaussian sigma). Only the numeric effect blurs.
+    double blur = 0;
   };
 
   /// One glyph of a pending text (see `addGlyph`).
@@ -160,6 +176,10 @@ private:
     bool grouped = false;
     /// The run's centre, in layout units, shared by every member.
     double groupCentre = 0;
+    /// Moved by the numeric effect's springs rather than the easing.
+    bool numeric = false;
+    /// The blur the swap starts from (0 sharp, 1 full).
+    double fromBlur = 0;
   };
 
   /// Scratch for finding wholly-replaced runs, kept between commits so a
@@ -170,6 +190,13 @@ private:
 
 
   double ease(double t) const;
+  bool numeric() const { return effect_ == kEffectNumeric; }
+  /// How long a slot's animation runs: the duration, or the numeric
+  /// transition's tail for one moved by its springs.
+  double span(const Slot& slot) const;
+  /// Whether the body's value grew from the live slots to `inputs` (by its
+  /// digits, or by its length when either side is not a number).
+  bool bodyGrew(const std::vector<Input>& inputs) const;
   bool slides(int kind) const;
   void snapTo(const std::vector<Input>& inputs);
   void matchBody(const std::vector<Input>& inputs, const std::vector<int>& oldBody, const std::vector<int>& newBody,
@@ -178,6 +205,8 @@ private:
                     int caretIndex, std::vector<int>& matchOfNew) const;
   void matchByPlace(const std::vector<Input>& inputs, const std::vector<int>& oldBody, const std::vector<int>& newBody,
                     std::vector<int>& matchOfNew) const;
+  void matchByEnds(const std::vector<Input>& inputs, const std::vector<int>& oldBody, const std::vector<int>& newBody,
+                   std::vector<int>& matchOfNew, size_t& prefix, size_t& suffix) const;
   void matchBySequence(const std::vector<Input>& inputs, const std::vector<int>& oldIdx, const std::vector<int>& newIdx,
                        std::vector<int>& matchOfNew) const;
   bool same(const Input& in, const Slot& slot) const;
@@ -221,6 +250,8 @@ private:
   double targetWidth_ = 0;
   double widthFrom_ = 0;
   double widthStart_ = 0;
+  /// The content width moves on the numeric position spring.
+  bool widthNumeric_ = false;
   int64_t nextId_ = 1;
 };
 

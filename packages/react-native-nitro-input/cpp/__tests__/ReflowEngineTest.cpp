@@ -698,6 +698,143 @@ static void rightToLeftCaretOfAnEmptyBody() {
   CHECK(near(e.caretX(0), 0));
 }
 
+
+// MARK: - Numeric effect
+
+static const ReflowEngine::Glyph* exitingGlyph(const ReflowEngine& e, char c) {
+  for (const auto& g : e.glyphs()) if (g.exiting && g.character == static_cast<uint32_t>(c)) return &g;
+  return nullptr;
+}
+
+static void numericTypingSwapsInFromBelow() {
+  ReflowEngine e;
+  e.setTiming(0.4, 0, 0.15);
+  e.setEffect(ReflowEngine::kEffectNumeric);
+  feed(e, "$", "12", 2, 0);
+  feed(e, "$", "123", 3, 1);  // the value grew: the new digit rises
+  const auto* three = liveGlyph(e, '3');
+  CHECK(three != nullptr);
+  CHECK(near(three->opacity, 0));
+  CHECK(near(three->scale, 0.4));
+  CHECK(near(three->blur, 1));
+  CHECK(near(three->y, 0.34));           // below the line, kNumericOffset
+  CHECK(near(three->x, 32));             // at its place: no slide in from the side
+  e.tick(1.2);                           // half the duration
+  three = liveGlyph(e, '3');
+  CHECK(three->y > -0.1 && three->y < 0.34);
+  CHECK(three->opacity > 0.5 && three->opacity < 1);
+  CHECK(three->scale > 0.4 && three->scale < 1);
+  CHECK(three->blur > 0 && three->blur < 1);
+  // The position spring overshoots: some frame before the tail is past 0.
+  bool overshot = false;
+  for (double t = 1.0; t < 1.0 + 0.4 * 1.45; t += 1.0 / 120) {
+    e.tick(t);
+    if (liveGlyph(e, '3')->y < -1e-3) overshot = true;
+  }
+  CHECK(overshot);
+  e.tick(1.0 + 0.4 * 1.45);
+  three = liveGlyph(e, '3');
+  CHECK(!e.needsFrames());
+  CHECK(near(three->y, 0) && near(three->opacity, 1) && near(three->scale, 1) && near(three->blur, 0));
+  CHECK(near(e.contentWidth(), 42));
+}
+
+static void numericDeletingSwapsOutDownwardsAndRises() {
+  ReflowEngine e;
+  e.setTiming(0.4, 0, 0.15);
+  e.setEffect(ReflowEngine::kEffectNumeric);
+  feed(e, "", "123", 3, 0);
+  feed(e, "", "12", 2, 1);  // the value shrank: the old digit sinks
+  const auto* three = exitingGlyph(e, '3');
+  CHECK(three != nullptr);
+  e.tick(1.2);
+  three = exitingGlyph(e, '3');
+  CHECK(three != nullptr);
+  CHECK(three->y > 0.05);                // travelling down, towards +0.34
+  CHECK(three->scale < 1 && three->scale > 0.4);
+  CHECK(three->blur > 0);
+  CHECK(three->opacity < 1);
+  // Still drawn past the duration (the tail), gone after it.
+  e.tick(1.45);
+  CHECK(exitingGlyph(e, '3') != nullptr);
+  e.tick(1.0 + 0.4 * 1.45);
+  CHECK(exitingGlyph(e, '3') == nullptr);
+  CHECK(!e.needsFrames());
+}
+
+static void numericReplacedValueSwapsEachColumn() {
+  ReflowEngine e;
+  e.setTiming(0.4, 0, 0.15);
+  e.setEffect(ReflowEngine::kEffectNumeric);
+  feed(e, "", "1,234,567", -1, 0);
+  feed(e, "", "9,876,123", -1, 1);  // six or more replaced: no run receding as one
+  for (const auto& g : e.glyphs()) {
+    if (g.exiting) {
+      CHECK(near(g.y, 0));
+      CHECK(near(g.scale, 1));
+    } else if (g.character != ',') {
+      CHECK(near(g.y, 0.34));        // the value grew: from below
+      CHECK(near(g.scale, 0.4));
+    }
+  }
+  // Unlike the reflow, the placeholder swaps out like any character.
+  ReflowEngine p;
+  p.setTiming(0.4, 0, 0.15);
+  p.setEffect(ReflowEngine::kEffectNumeric);
+  feed(p, "", "0", 1, 0, 10, 4, true);
+  feed(p, "", "5", 1, 1);
+  CHECK(p.needsFrames());
+  CHECK(exitingGlyph(p, '0') != nullptr);
+  CHECK(near(liveGlyph(p, '5')->scale, 0.4));
+}
+
+static void numericMatchesByColumnAndCascades() {
+  // SwiftUI's numeric text keeps what the two texts share at the start and the
+  // end and swaps the rest: deleting the 6 of 123,456 swaps every column from
+  // the 3 on, one after another, while the 1 and the 2 stay.
+  ReflowEngine e;
+  e.setTiming(0.48, 0, 0.15);
+  e.setEffect(ReflowEngine::kEffectNumeric);
+  feed(e, "", "123,456", 7, 0);
+  feed(e, "", "12,345", 6, 1);
+  int exiting = 0;
+  for (const auto& g : e.glyphs()) exiting += g.exiting ? 1 : 0;
+  CHECK(exiting == 5);                      // 3 , 4 5 6
+  CHECK(exitingGlyph(e, '1') == nullptr && exitingGlyph(e, '2') == nullptr);
+  // 60 ms in: the first changed column (the old 3) is under way, the last
+  // (the old 6, 150 ms behind it) has not started.
+  e.tick(1.06);
+  const auto* three = exitingGlyph(e, '3');
+  const auto* six = exitingGlyph(e, '6');
+  CHECK(three != nullptr && six != nullptr);
+  CHECK(three->blur > 0.05);
+  CHECK(near(six->blur, 0) && near(six->scale, 1) && near(six->opacity, 1));
+  // Its new counterpart in that column (the 5) waits as well, invisible.
+  const auto* five = liveGlyph(e, '5');
+  CHECK(five != nullptr && near(five->opacity, 0));
+  // Everything is gone and settled after the cascade plus the tail.
+  e.tick(1.0 + 0.15 + 0.48 * 1.45 + 1e-3);
+  CHECK(exitingGlyph(e, '6') == nullptr);
+  CHECK(!e.needsFrames());
+  // Dropping a leading sign keeps everything after it: only the sign leaves.
+  feed(e, "", "-12,345", 7, 3);
+  feed(e, "", "12,345", 6, 4);
+  CHECK(countExiting(e) == 1 && exitingGlyph(e, '-') != nullptr);
+  for (const auto& g : e.glyphs()) {
+    if (!g.exiting) CHECK(near(g.scale, 1) && near(g.blur, 0));
+  }
+}
+
+static void numericKeepsTheReflowWithoutIt() {
+  // effect 0 never blurs.
+  ReflowEngine e;
+  e.setTiming(0.4, 3, 0.15);
+  feed(e, "", "12", 2, 0);
+  feed(e, "", "123", 3, 1);
+  for (const auto& g : e.glyphs()) CHECK(near(g.blur, 0));
+  CHECK(near(liveGlyph(e, '3')->y, -1));
+}
+
 int main() {
   formatterGroupsAsYouType();
   formatterDecimals();
@@ -720,6 +857,11 @@ int main() {
   exitingGlyphRidesWithItsNeighbour();
   whollyReplacedRunRecedesTogether();
   aSurvivorKeepsTheRunSliding();
+  numericTypingSwapsInFromBelow();
+  numericDeletingSwapsOutDownwardsAndRises();
+  numericReplacedValueSwapsEachColumn();
+  numericMatchesByColumnAndCascades();
+  numericKeepsTheReflowWithoutIt();
   if (failures == 0) {
     std::printf("ReflowEngine: all checks passed\n");
     return 0;

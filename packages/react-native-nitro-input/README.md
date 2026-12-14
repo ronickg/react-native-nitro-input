@@ -42,8 +42,10 @@ import { NitroInput } from 'react-native-nitro-input'
 ```
 
 `transition="reflow"` animates the characters as they change, for the one case
-where that is the point — an amount. It is not the default, and for an
-ordinary form field you do not want it.
+where that is the point — an amount. `transition="numeric"` does it the way
+SwiftUI's numeric text does (`NitroNumber`'s `transition="numeric"`): each
+character that changes swaps in place, growing in out of a blur. Neither is
+the default, and for an ordinary form field you do not want them.
 
 - **It is a real input.** Focus, blur, return key, keyboard types,
   auto-capitalisation, max length, selection, the text-input registry, all the

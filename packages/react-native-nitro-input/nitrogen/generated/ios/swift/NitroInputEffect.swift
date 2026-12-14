@@ -23,6 +23,8 @@ public extension NitroInputEffect {
         self = .slide
       case "fade":
         self = .fade
+      case "numericText":
+        self = .numerictext
       default:
         return nil
     }
@@ -39,6 +41,8 @@ public extension NitroInputEffect {
         return "slide"
       case .fade:
         return "fade"
+      case .numerictext:
+        return "numericText"
     }
   }
 }

@@ -682,6 +682,7 @@ class HybridNitroInputView(private val context: ThemedReactContext) : HybridNitr
         NitroInputEffect.SLIDE -> NitroInputView.Effect.SLIDE
         NitroInputEffect.FADE -> NitroInputView.Effect.FADE
         NitroInputEffect.AUTO -> NitroInputView.Effect.AUTO
+        NitroInputEffect.NUMERICTEXT -> NitroInputView.Effect.NUMERIC
       },
     )
     inputView.keyboard = NitroInputView.Keyboard(

@@ -692,6 +692,7 @@ final class HybridNitroInputView: HybridNitroInputViewSpec, RecyclableView {
     case .auto: return 0
     case .slide: return 1
     case .fade: return 2
+    case .numerictext: return 3
     default: return 0
     }
   }

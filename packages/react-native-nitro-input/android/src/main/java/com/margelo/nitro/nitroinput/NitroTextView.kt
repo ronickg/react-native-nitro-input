@@ -54,7 +54,7 @@ private const val KIND_SEPARATOR = 2
 private const val KIND_DECIMAL = 3
 private const val ROLE_BODY = 1
 /** Doubles per glyph in the engine's frame buffer (`ReflowEngine.frameInto`). */
-private const val GLYPH_FIELDS = 11
+private const val GLYPH_FIELDS = 12
 /** The loading fade, in seconds. */
 private const val LOADING_FADE = 0.25
 /** Where the glint starts its sweep, as NitroNumber's. */
