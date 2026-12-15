@@ -8,12 +8,15 @@
 
 import SwiftUI
 
-/// The edits, as the field's formatted text after each one.
-let script: [String] = [
-  "1", "12", "123", "1,234", "12,345", "123,456", "123,456.", "123,456.7", "123,456.78",
-  "123,456.7", "123,456.", "123,456", "12,345", "1,234",
-  "98,765", "-1,234.56", "1,234.56", "",
-]
+/// The edits, as the field's formatted text after each one. `-comma` plays
+/// the grouping separator coming and going instead (`8,888` <-> `888`).
+let script: [String] = ProcessInfo.processInfo.arguments.contains("-comma")
+  ? ["8", "88", "888", "8,888", "888", "8,888", "888", "88,888", "8,888", "1,000", "100"]
+  : [
+    "1", "12", "123", "1,234", "12,345", "123,456", "123,456.", "123,456.7", "123,456.78",
+    "123,456.7", "123,456.", "123,456", "12,345", "1,234",
+    "98,765", "-1,234.56", "1,234.56", "",
+  ]
 
 /// Seconds between edits: long enough for every swap to ring out.
 let step: Double = 1.2

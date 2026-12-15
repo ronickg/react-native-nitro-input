@@ -825,6 +825,39 @@ static void numericMatchesByColumnAndCascades() {
   }
 }
 
+static void numericLeavingGlyphsStayBetweenTheKeptOnes() {
+  // Deleting the last 8 of 8,888 keeps the first 8 and the last two: the
+  // comma and the 8 after it leave from between them. They keep their place
+  // in the closing gap rather than riding the 88 over the first 8 and the $,
+  // and right to left the digits stay against the $ the whole way.
+  for (bool rtl : {false, true}) {
+    ReflowEngine e;
+    e.setTiming(0.48, 0, 0.15);
+    e.setEffect(ReflowEngine::kEffectNumeric);
+    e.setRightToLeft(rtl);
+    feed(e, "$", "8,888", 5, 0);
+    feed(e, "$", "888", 3, 1);
+    CHECK(countExiting(e) == 2 && exitingGlyph(e, ',') != nullptr);
+    for (double t = 1.0; t < 1.8; t += 0.01) {
+      e.tick(t);
+      const auto* comma = exitingGlyph(e, ',');
+      double lo = 1e9, hi = -1e9;
+      for (const auto& g : e.glyphs()) {
+        if (g.exiting || g.role != ReflowEngine::Body) continue;
+        lo = std::min(lo, g.x);
+        hi = std::max(hi, g.x + g.width);
+      }
+      if (comma != nullptr) {
+        const double centre = comma->x + comma->width / 2;
+        CHECK(centre > lo + 5 - 1e-6 && centre < hi - 5 + 1e-6);  // between the outer 8s' centres
+      }
+      const auto* dollar = liveGlyph(e, '$');
+      if (rtl) CHECK(dollar->x >= hi - 1e-6);
+      else CHECK(dollar->x + dollar->width <= lo + 1e-6);
+    }
+  }
+}
+
 static void numericKeepsTheReflowWithoutIt() {
   // effect 0 never blurs.
   ReflowEngine e;
@@ -861,6 +894,7 @@ int main() {
   numericDeletingSwapsOutDownwardsAndRises();
   numericReplacedValueSwapsEachColumn();
   numericMatchesByColumnAndCascades();
+  numericLeavingGlyphsStayBetweenTheKeptOnes();
   numericKeepsTheReflowWithoutIt();
   if (failures == 0) {
     std::printf("ReflowEngine: all checks passed\n");

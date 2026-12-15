@@ -11,7 +11,11 @@
   matches the way SwiftUI does, measured against a SwiftUI reference app
   (`scripts/numeric-reference`): what the old and new text share at the
   start and at the end stays, everything between swaps, cascading from the
-  left over 150 ms, and the "0" placeholder swaps too. It runs on SwiftUI's
+  left over 150 ms, and the "0" placeholder swaps too. A character that
+  leaves from between two kept ones stays in its place in the closing gap
+  (deleting the last 8 of `8,888` no longer carries the comma over the
+  first 8 and the prefix), which also keeps the digits against the prefix
+  right to left. It runs on SwiftUI's
   own clocks, the same `RollingEngine::kNumeric*` constants as the number
   view, so `easing`, `bounce` and `effect` do not apply and `duration`
   (default 480 ms) is the spring's settling time. iOS

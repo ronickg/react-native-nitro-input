@@ -374,6 +374,15 @@ void ReflowEngine::commitText(int caretIndex, double now) {
     }
     return -1;
   };
+  // Nearest persisting neighbour before it in the old order.
+  const auto backAnchorForOld = [&](int slotIndex) -> int {
+    size_t pos = 0;
+    while (pos < oldLive.size() && oldLive[pos] != slotIndex) ++pos;
+    for (size_t j = pos; j-- > 0;) {
+      if (used[static_cast<size_t>(oldLive[j])]) return oldLive[j];
+    }
+    return -1;
+  };
 
   // A run of adjacent glyphs that are wholly replaced — no survivor inside it —
   // recedes as one shape instead of each glyph sliding a line box on its own. A
@@ -423,9 +432,13 @@ void ReflowEngine::commitText(int caretIndex, double now) {
       // Its anchor may be leaving now too: freeze where it is.
       if (s.anchorId >= 0) {
         const int a = slotIndexOf(s.anchorId);
-        if (a < 0 || !used[static_cast<size_t>(a)]) {
+        const int back = s.backAnchorId >= 0 ? slotIndexOf(s.backAnchorId) : -1;
+        const bool backGone = s.backAnchorId >= 0 && (back < 0 || !used[static_cast<size_t>(back)]);
+        if (a < 0 || !used[static_cast<size_t>(a)] || backGone) {
           s.anchorId = -1;
+          s.backAnchorId = -1;
           s.fromX = s.g.x;
+          if (s.numeric) s.toX = s.g.x;
         }
       }
       next.push_back(s);
@@ -438,8 +451,12 @@ void ReflowEngine::commitText(int caretIndex, double now) {
     s.fromX = s.toX = s.g.x;
     if (swap) {
       // Shrinks to kNumericScale, fades on `grow`, blurs on `blurOut` and
-      // travels kNumericOffset line heights on the position spring, riding
-      // its neighbour's glide like any leaving glyph.
+      // travels kNumericOffset line heights on the position spring. Between
+      // two kept glyphs it keeps its place in the gap as the gap closes (as
+      // SwiftUI's stays where it was while its neighbours close over it),
+      // rather than riding the one after it over the one before: deleting
+      // the last 8 of 8,888 would carry the comma onto the first 8 and the
+      // prefix. At an end it rides its one neighbour like any leaving glyph.
       s.numeric = true;
       s.grouped = false;
       s.start = now + delayOfOld[i];
@@ -453,6 +470,21 @@ void ReflowEngine::commitText(int caretIndex, double now) {
       const int a = anchorForOld(static_cast<int>(i));
       s.anchorId = a >= 0 ? slots_[static_cast<size_t>(a)].g.id : -1;
       s.anchorBaseX = a >= 0 ? slots_[static_cast<size_t>(a)].g.x : 0;
+      s.backAnchorId = -1;
+      s.share = 1;
+      const int b = backAnchorForOld(static_cast<int>(i));
+      if (a >= 0 && b >= 0 && b != a) {
+        const Glyph& after = slots_[static_cast<size_t>(a)].g;
+        const Glyph& before = slots_[static_cast<size_t>(b)].g;
+        if (before.x < after.x) {
+          const double gapStart = before.x + before.width;
+          const double gap = after.x - gapStart;
+          const double centre = s.g.x + s.g.width / 2;
+          s.share = gap > 1e-9 ? clamp01((centre - gapStart) / gap) : 0.5;
+          s.backAnchorId = before.id;
+          s.backAnchorBaseX = before.x;
+        }
+      }
       next.push_back(s);
       continue;
     }
@@ -846,9 +878,20 @@ bool ReflowEngine::tick(double now) {
           const int a = slotIndexOf(s.anchorId);
           const double base = s.g.exiting ? s.fromX : s.toX;
           if (a >= 0) {
-            s.g.x = base + (slots_[static_cast<size_t>(a)].g.x - s.anchorBaseX);
+            double shift = slots_[static_cast<size_t>(a)].g.x - s.anchorBaseX;
+            if (s.backAnchorId >= 0) {
+              const int back = slotIndexOf(s.backAnchorId);
+              if (back >= 0) {
+                const double backShift = slots_[static_cast<size_t>(back)].g.x - s.backAnchorBaseX;
+                shift = s.share * shift + (1 - s.share) * backShift;
+              } else {
+                s.backAnchorId = -1;
+              }
+            }
+            s.g.x = base + shift;
           } else {
             s.anchorId = -1;
+            s.backAnchorId = -1;
             s.fromX = s.toX = base;
             s.g.x = base;
           }

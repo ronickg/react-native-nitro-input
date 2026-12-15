@@ -19,7 +19,8 @@ xcrun simctl launch "$UDID" com.nitroinput.numericreference
 `NumericReferenceApp.swift`), the same edits the comparison types into the
 Demo screen's "Reflow input" field with "Transition: numeric". **Next** steps
 through it by hand. Launch with `-smooth`, `-snappy` or `-bouncy` to drive the
-change with another animation (the default is `.default`).
+change with another animation (the default is `.default`), or with `-comma`
+to play the grouping separator coming and going (`8,888` <-> `888`) instead.
 
 What it showed, and what the input now does:
 

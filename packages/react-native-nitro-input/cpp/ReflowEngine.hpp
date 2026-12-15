@@ -170,6 +170,12 @@ private:
     /// A glyph entering or leaving rides along with this live glyph.
     int64_t anchorId = -1;
     double anchorBaseX = 0;
+    /// A numeric glyph leaving from between two kept glyphs rides both: the
+    /// one before it (this anchor) by `1 - share`, the one after (`anchorId`)
+    /// by `share`, so it keeps its place in the gap as the gap closes.
+    int64_t backAnchorId = -1;
+    double backAnchorBaseX = 0;
+    double share = 1;
     bool entering = false;
     bool slide = false;
     /// Part of a wholly-replaced run: scales about `groupCentre` instead of sliding.
