@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.6
 
 - **`NitroInput` gets `transition="numeric"`.** The effect of SwiftUI's
   `.contentTransition(.numericText())`, which `NitroNumber` already has as
