@@ -58,7 +58,11 @@ export type NitroInputEasing =
  * vertically through the line box (digits from above, separators from
  * below), other characters fade and scale. `'slide'` / `'fade'` force one style.
  */
-export type NitroInputEffect = 'auto' | 'slide' | 'fade'
+/**
+ * How characters enter and leave. `'numericText'` is what `transition="numeric"`
+ * sets: SwiftUI's numeric text, each character swapping in place.
+ */
+export type NitroInputEffect = 'auto' | 'slide' | 'fade' | 'numericText'
 
 /**
  * The field's frame. `'none'` draws nothing, leaving the border to the host

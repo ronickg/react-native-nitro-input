@@ -484,9 +484,10 @@ export interface NitroInputProps extends Omit<ViewProps, 'children' | 'onFocus' 
   /**
    * How characters enter and leave. `'auto'`: digits and separators slide
    * through the line box (digits from above, separators from below), other
-   * characters fade and scale. Default: `'auto'`.
+   * characters fade and scale. Default: `'auto'`. `transition="numeric"`
+   * has its own and ignores this.
    */
-  effect?: NitroInputEffect
+  effect?: Exclude<NitroInputEffect, 'numericText'>
   /** Font size in points. Default: `32`. */
   fontSize?: number
   /**
@@ -618,8 +619,16 @@ export interface NitroInputProps extends Omit<ViewProps, 'children' | 'onFocus' 
    * changes: this is a text field first, and a `TextInput` does not animate
    * its characters. `'reflow'` runs the glyph engine, so characters that stay
    * glide to their new place, new ones slide or fade in and removed ones leave
-   * alongside their neighbours, which is what an amount field wants. A
-   * multiline field is always `'none'`.
+   * alongside their neighbours, which is what an amount field wants.
+   * `'numeric'` is the glyph engine with the effect of SwiftUI's
+   * `.contentTransition(.numericText())`, `NitroNumber`'s
+   * `transition="numeric"`: each character that changes swaps in place, the
+   * new one growing in out of a blur (rising when the value grew, dropping in
+   * when it shrank) while the old one shrinks, blurs and leaves the other
+   * way, and the rest glide on a springy position. It keeps SwiftUI's own
+   * clocks, so `easing`, `bounce` and `effect` do not apply; `duration` is
+   * the spring's settling time (default `480`). A multiline field is always
+   * `'none'`.
    */
   transition?: NitroInputTransition
   /**
@@ -736,10 +745,11 @@ function warnIncompatible(what: string): void {
 }
 
 /**
- * How a `NitroInput`'s text changes: drawn at once (`'none'`), or reflowed by
- * the glyph engine (`'reflow'`).
+ * How a `NitroInput`'s text changes: drawn at once (`'none'`), reflowed by
+ * the glyph engine (`'reflow'`), or swapped in place like SwiftUI's numeric
+ * text (`'numeric'`).
  */
-export type NitroInputTransition = 'none' | 'reflow'
+export type NitroInputTransition = 'none' | 'reflow' | 'numeric'
 
 /**
  * A native text input: a system field (`UITextField` / `EditText`) that owns
@@ -1170,7 +1180,7 @@ export const NitroInput = forwardRef<NitroInputHandle, NitroInputProps>(
     // way a `TextInput` gets one.
     const inferredAutoWidth = flat?.width == null && flat?.flex == null
     const autoWidthSetting =
-      autoWidthProp ?? (transition === 'reflow' && !multiline ? 'auto' : false)
+      autoWidthProp ?? ((transition === 'reflow' || transition === 'numeric') && !multiline ? 'auto' : false)
     const autoWidth =
       autoWidthSetting === 'auto' ? inferredAutoWidth : autoWidthSetting
     const autoWidthRef = useRef(autoWidth)
@@ -1392,13 +1402,15 @@ export const NitroInput = forwardRef<NitroInputHandle, NitroInputProps>(
       if (mode != null && mode !== 'text') {
         warnIncompatible(`mode="${mode}"`)
       }
-      if (transition === 'reflow') warnIncompatible('transition="reflow"')
+      if (transition === 'reflow' || transition === 'numeric') warnIncompatible(`transition="${transition}"`)
       if (prefix) warnIncompatible('prefix')
       if (suffix) warnIncompatible('suffix')
     }
     const derived = format ? formatProps(format) : undefined
     const resolvedMode = isMultiline ? 'text' : (mode ?? (derived ? 'number' : 'text'))
-    const reflows = !isMultiline && transition === 'reflow'
+    // Both run the glyph engine; `'numeric'` with its own effect.
+    const reflows = !isMultiline && (transition === 'reflow' || transition === 'numeric')
+    const numericText = reflows && transition === 'numeric'
     // The affixes are accessory views beside one line of text; a wrapping text
     // view has no slot for them, so they go with the mode rather than being
     // half-drawn on one platform and not the other.
@@ -1603,10 +1615,10 @@ export const NitroInput = forwardRef<NitroInputHandle, NitroInputProps>(
         prefixOffset={prefixOffset ?? 0}
         suffixOffset={suffixOffset ?? 0}
         placeholderColor={processedPlaceholderColor}
-        duration={duration ?? 400}
+        duration={duration ?? (numericText ? 480 : 400)}
         easing={easing ?? 'expo'}
         bounce={bounce ?? 0.15}
-        effect={effect ?? 'auto'}
+        effect={numericText ? 'numericText' : (effect ?? 'auto')}
         textColor={processedColor}
         textAlignment={textAlign ?? 'auto'}
         rightToLeft={rightToLeft}

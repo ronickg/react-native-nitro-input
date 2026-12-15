@@ -110,7 +110,7 @@ void JReflowEngine::reset() {
 int JReflowEngine::frameInto(jni::alias_ref<jni::JArrayDouble> out) {
   const auto& glyphs = engine_.glyphs();
   const size_t count = glyphs.size();
-  constexpr size_t kPerGlyph = 11;
+  constexpr size_t kPerGlyph = 12;
   const size_t needed = 3 + count * kPerGlyph;
   if (static_cast<size_t>(out->size()) < needed) {
     return -1;
@@ -133,6 +133,7 @@ int JReflowEngine::frameInto(jni::alias_ref<jni::JArrayDouble> out) {
     data[i++] = g.opacity;
     data[i++] = g.scale;
     data[i++] = g.exiting ? 1.0 : 0.0;
+    data[i++] = g.blur;
   }
   out->setRegion(0, needed, data);
   return static_cast<int>(needed);

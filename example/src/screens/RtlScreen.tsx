@@ -36,6 +36,10 @@ export function RtlScreen() {
         <NitroInput transition="reflow" testID="rtl-morph-amount" mode="number" prefix="$" suffix=" USD" defaultValue="1234.56" fontSize={22} style={{ width: '100%' }} />
         <FieldLabel>MORPH, NEGATIVE</FieldLabel>
         <NitroInput transition="reflow" testID="rtl-morph-negative" mode="number" prefix="$" defaultValue="-1234.56" fontSize={22} style={{ width: '100%' }} />
+        <FieldLabel>NUMERIC, PREFIX + SUFFIX</FieldLabel>
+        <NitroInput transition="numeric" testID="rtl-numeric-amount" mode="number" prefix="$" suffix=" USD" defaultValue="1234.56" fontSize={22} style={{ width: '100%' }} />
+        <FieldLabel>NUMERIC, NEGATIVE</FieldLabel>
+        <NitroInput transition="numeric" testID="rtl-numeric-negative" mode="number" prefix="$" defaultValue="-1234.56" fontSize={22} style={{ width: '100%' }} />
         <FieldLabel>NITRONUMBER, PREFIX + SUFFIX</FieldLabel>
         <NitroNumber testID="rtl-rolling" value={1234.56} fractionDigits={2} prefix="$" suffix=" USD" fontSize={22} style={{ width: '100%' }} />
         <FieldLabel>NITRONUMBER, NEGATIVE</FieldLabel>

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **`NitroInput` gets `transition="numeric"`.** The effect of SwiftUI's
+  `.contentTransition(.numericText())`, which `NitroNumber` already has as
+  `transition="numeric"`, now for a field as you type: a character that
+  arrives grows in from 40 % out of a blur, rising when the value grew and
+  dropping in when it shrank; one that leaves shrinks, blurs and travels the
+  other way; the rest glide to their new place on an underdamped spring. It
+  matches the way SwiftUI does, measured against a SwiftUI reference app
+  (`scripts/numeric-reference`): what the old and new text share at the
+  start and at the end stays, everything between swaps, cascading from the
+  left over 150 ms, and the "0" placeholder swaps too. A character that
+  leaves from between two kept ones stays in its place in the closing gap
+  (deleting the last 8 of `8,888` no longer carries the comma over the
+  first 8 and the prefix), which also keeps the digits against the prefix
+  right to left. It runs on SwiftUI's
+  own clocks, the same `RollingEngine::kNumeric*` constants as the number
+  view, so `easing`, `bounce` and `effect` do not apply and `duration`
+  (default 480 ms) is the spring's settling time. iOS
+  draws the blur from pre-blurred glyph images (vImage, now shared with
+  `NitroNumber` in `GlyphBlur.swift`), Android with a `BlurMaskFilter` in
+  twelve steps.
 - **iOS: no second caret after an edit in `transition="reflow"`.** The overlay
   draws its own caret and hid UIKit's with a zero-width `caretRect(for:)`. From
   iOS 17 UIKit draws its caret with `UITextSelectionDisplayInteraction`'s

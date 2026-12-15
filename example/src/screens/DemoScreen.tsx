@@ -152,10 +152,11 @@ function ReflowInputDemo() {
   const [multilineFocused, setMultilineFocused] = useState(false)
   const [maskPhone, setMaskPhone] = useState(EMPTY_MASK)
   const [maskHex, setMaskHex] = useState(EMPTY_MASK)
+  const [amountTransition, setAmountTransition] = useState<'reflow' | 'numeric'>('reflow')
   return (
-    <Section title="Reflow input" hint="A native input whose text reflows as you type (transition reflow). The amount is formatted natively, caret and all, with no JS round trip.">
+    <Section title="Reflow input" hint="A native input whose text reflows as you type (transition reflow, or numeric: SwiftUI's numeric text, each changed character swapping in place). The amount is formatted natively, caret and all, with no JS round trip.">
       <View style={styles.morphAmountBox}>
-        <NitroInput transition="reflow"
+        <NitroInput transition={amountTransition}
           ref={amountRef}
           testID="morph-amount"
           mode="number"
@@ -183,6 +184,11 @@ function ReflowInputDemo() {
         <Button title="Clear" testID="morph-clear" onPress={() => amountRef.current?.clear()} />
         <Button title="Focus" testID="morph-focus" onPress={() => amountRef.current?.focus()} />
         <Button title="Blur" testID="morph-blur" onPress={() => amountRef.current?.blur()} />
+        <Button
+          title={`Transition: ${amountTransition}`}
+          testID="morph-transition"
+          onPress={() => setAmountTransition((t) => (t === 'reflow' ? 'numeric' : 'reflow'))}
+        />
       </View>
       <Text style={styles.morphReadout}>
         Below: NitroInput (no glyph engine, so typing is instant) with the

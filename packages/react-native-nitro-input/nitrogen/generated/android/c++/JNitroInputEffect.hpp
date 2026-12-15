@@ -51,6 +51,9 @@ namespace margelo::nitro::nitroinput {
         case NitroInputEffect::FADE:
           static const auto fieldFADE = clazz->getStaticField<JNitroInputEffect>("FADE");
           return clazz->getStaticFieldValue(fieldFADE);
+        case NitroInputEffect::NUMERICTEXT:
+          static const auto fieldNUMERICTEXT = clazz->getStaticField<JNitroInputEffect>("NUMERICTEXT");
+          return clazz->getStaticFieldValue(fieldNUMERICTEXT);
         default:
           std::string stringValue = std::to_string(static_cast<int>(value));
           throw std::invalid_argument("Invalid enum value (" + stringValue + "!");

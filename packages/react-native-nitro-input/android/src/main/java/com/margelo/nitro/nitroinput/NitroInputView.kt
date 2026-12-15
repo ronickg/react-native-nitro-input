@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -50,6 +51,16 @@ import kotlin.math.roundToInt
  *
  * Mirrors `NitroInputView.swift` on iOS.
  */
+/** Doubles per glyph in the engine's frame buffer (`ReflowEngine.frameInto`). */
+private const val GLYPH_FIELDS = 12
+/**
+ * The numeric effect's blur at full strength, in line heights of gaussian
+ * sigma: SwiftUI's own, as `RollingEngine::kNumericBlur` and NitroNumber's.
+ */
+private const val NUMERIC_BLUR = 0.08f
+/** Blur radii a glyph steps through, so a swap reuses a few mask filters. */
+private const val NUMERIC_BLUR_STEPS = 12
+
 class NitroInputView(context: Context) : FrameLayout(context) {
 
   // region Configuration
@@ -60,7 +71,7 @@ class NitroInputView(context: Context) : FrameLayout(context) {
   enum class Alignment { AUTO, LEFT, CENTER, RIGHT }
   enum class TextAlignVertical { AUTO, TOP, CENTER, BOTTOM }
   enum class Easing(val raw: Int) { EXPO(0), EASE_OUT(1), EASE_IN_OUT(2), LINEAR(3), SPRING(4) }
-  enum class Effect(val raw: Int) { AUTO(0), SLIDE(1), FADE(2) }
+  enum class Effect(val raw: Int) { AUTO(0), SLIDE(1), FADE(2), NUMERIC(3) }
   enum class KeyboardType { DEFAULT, NUMBER_PAD, DECIMAL_PAD, NUMERIC, EMAIL_ADDRESS, PHONE_PAD, URL, ASCII_CAPABLE, NUMBERS_AND_PUNCTUATION }
   enum class ReturnKeyType { DEFAULT, DONE, GO, NEXT, SEARCH, SEND }
   enum class AutoCapitalize { NONE, SENTENCES, WORDS, CHARACTERS }
@@ -596,6 +607,8 @@ class NitroInputView(context: Context) : FrameLayout(context) {
     var y = 0f
     var opacity = 1f
     var scale = 1f
+    /** 0 sharp to 1, the numeric effect's full blur (see [NUMERIC_BLUR]). */
+    var blur = 0f
   }
 
   private val engine = ReflowEngine()
@@ -629,7 +642,7 @@ class NitroInputView(context: Context) : FrameLayout(context) {
   private var fonts: InputFonts = makeFonts(Typography())
   private val glyphs = ArrayList<Glyph>()
   /** Reused per frame so the JNI hop never allocates; grown on demand. */
-  private var frameBuffer = DoubleArray(3 + 11 * 64)
+  private var frameBuffer = DoubleArray(3 + GLYPH_FIELDS * 64)
   private var contentWidth = 0f
   private var lastReportedWidth = -1f
   private var lastReportedHeight = -1f
@@ -1881,7 +1894,7 @@ class NitroInputView(context: Context) : FrameLayout(context) {
   private fun syncFromEngine() {
     var written = engine.frameInto(frameBuffer)
     if (written < 0) {
-      frameBuffer = DoubleArray(3 + 11 * (engine.glyphCount() + 32))
+      frameBuffer = DoubleArray(3 + GLYPH_FIELDS * (engine.glyphCount() + 32))
       written = engine.frameInto(frameBuffer)
       if (written < 0) return
     }
@@ -1893,7 +1906,7 @@ class NitroInputView(context: Context) : FrameLayout(context) {
     for (i in 0 until count) {
       // Slot 0 is the engine's glyph id and slot 10 its exiting flag; neither
       // is needed to draw, so they are left in the buffer.
-      val base = 3 + i * 11
+      val base = 3 + i * GLYPH_FIELDS
       val g = glyphs[i]
       g.character = f[base + 1].toInt()
       g.role = f[base + 2].toInt()
@@ -1904,6 +1917,7 @@ class NitroInputView(context: Context) : FrameLayout(context) {
       g.y = f[base + 7].toFloat()
       g.opacity = f[base + 8].toFloat()
       g.scale = f[base + 9].toFloat()
+      g.blur = f[base + 11].toFloat()
     }
   }
 
@@ -2058,6 +2072,31 @@ class NitroInputView(context: Context) : FrameLayout(context) {
   /** Scratch for [ShapedText.draw], grown on demand. */
   private var glyphPositions = FloatArray(8)
 
+  /** The numeric effect's mask filters, one per blur step, for [blurFiltersLineHeight]. */
+  private val blurFilters = arrayOfNulls<BlurMaskFilter>(NUMERIC_BLUR_STEPS + 1)
+  private var blurFiltersLineHeight = -1f
+
+  /**
+   * A blur of [amount] (0…1 of [NUMERIC_BLUR] line heights of gaussian sigma)
+   * for a glyph, rounded up to one of [NUMERIC_BLUR_STEPS] steps so a swap
+   * makes a dozen filters once rather than one a frame. Drawn in the
+   * canvas's units, so it scales with the content as the glyph does. The
+   * radius is the sigma times √3, Skia's own conversion the other way round.
+   */
+  private fun numericBlurFilter(amount: Float, lineHeight: Float): BlurMaskFilter? {
+    if (lineHeight != blurFiltersLineHeight) {
+      blurFilters.fill(null)
+      blurFiltersLineHeight = lineHeight
+    }
+    val step = kotlin.math.ceil(amount.coerceIn(0f, 1f) * NUMERIC_BLUR_STEPS).toInt()
+    if (step <= 0) return null
+    blurFilters[step]?.let { return it }
+    val sigma = lineHeight * NUMERIC_BLUR * step / NUMERIC_BLUR_STEPS
+    val radius = sigma * 1.732f
+    if (radius < 0.5f) return null
+    return BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL).also { blurFilters[step] = it }
+  }
+
   private fun drawContent(canvas: Canvas, view: View) {
     syncFromEngine()
     val f = fonts
@@ -2105,7 +2144,10 @@ class NitroInputView(context: Context) : FrameLayout(context) {
       if (alpha == 0) continue
       paint.alpha = alpha
       val str = charString(g.character)
+      // The numeric effect is not clipped: SwiftUI's numeric text is not,
+      // and its glyphs only travel a third of a line, shrinking as they go.
       val slides = effect == Effect.SLIDE || (effect == Effect.AUTO && g.kind != 0)
+      paint.maskFilter = if (g.blur > 0.001f) numericBlurFilter(g.blur, lineHeight) else null
       canvas.save()
       // Sliding glyphs pass through the line box: clip so they appear from its
       // edges, with a 0.15 em margin so a comma's tail is never cut at rest.
@@ -2123,6 +2165,7 @@ class NitroInputView(context: Context) : FrameLayout(context) {
         canvas.drawText(str, g.x + inset, baseline, paint)
       }
       canvas.restore()
+      paint.maskFilter = null
     }
 
     if (shouldShowCaret() && blinkOn) {

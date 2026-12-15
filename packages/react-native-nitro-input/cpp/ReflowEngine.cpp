@@ -4,6 +4,7 @@
 //
 
 #include "ReflowEngine.hpp"
+#include "RollingEngine.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -99,6 +100,51 @@ void lcsPairs(int m, int n, Equal equal, std::vector<std::pair<int, int>>& out) 
       ++j;
     }
   }
+}
+
+/// Step response of a damped spring with damping ratio `zeta`, scaled so it
+/// has settled (within 2 %) at t == `settle`; 0 at t <= 0. The number view's
+/// numeric clocks (`RollingEngine::damped`), so the two transitions agree.
+double damped(double t, double zeta, double settle) {
+  if (t <= 0 || settle <= 0) return 0;
+  const double z = std::min(1.0, std::max(0.05, zeta));
+  if (z >= 0.999) {
+    const double k = 5.83 / settle;
+    return 1 - (1 + k * t) * std::exp(-k * t);
+  }
+  const double omega = 4.0 / (z * settle);
+  const double k = z * omega;
+  const double wd = omega * std::sqrt(1 - z * z);
+  return 1 - std::exp(-k * t) * (std::cos(wd * t) + (k / wd) * std::sin(wd * t));
+}
+
+using Numeric = RollingEngine;
+
+/// The body read as a number: its digits, a decimal point and a minus sign.
+/// False when it has no digit.
+template <class Each>
+bool bodyNumber(Each each, double& value) {
+  double v = 0;
+  double scale = 0;
+  bool negative = false;
+  bool any = false;
+  each([&](uint32_t c, int kind) {
+    if (c >= '0' && c <= '9') {
+      any = true;
+      if (scale > 0) {
+        v += (c - '0') * scale;
+        scale /= 10;
+      } else {
+        v = v * 10 + (c - '0');
+      }
+    } else if (kind == ReflowEngine::Decimal) {
+      if (scale == 0) scale = 0.1;
+    } else if (c == '-' || c == 0x2212) {
+      negative = true;
+    }
+  });
+  value = negative ? -v : v;
+  return any;
 }
 
 double ramp(double p, double from, double to) {
@@ -239,9 +285,11 @@ void ReflowEngine::commitText(int caretIndex, double now) {
   // A placeholder is not a value: it is what the field shows instead of one.
   // Replacing it is a change of state rather than a reflow, so the zero standing
   // in for an empty field does not roll into the digit that lands on it.
+  // The numeric effect is the exception: SwiftUI's numeric text swaps the
+  // "0" it shows for an empty value like any other character.
   const bool fromPlaceholder =
       std::any_of(slots_.begin(), slots_.end(), [](const Slot& s) { return !s.g.exiting && s.g.placeholder; });
-  if (!committed_ || duration_ <= 0 || reduceMotion_ || fromPlaceholder) {
+  if (!committed_ || duration_ <= 0 || reduceMotion_ || (fromPlaceholder && !numeric())) {
     snapTo(inputs);
     committed_ = true;
     return;
@@ -259,8 +307,33 @@ void ReflowEngine::commitText(int caretIndex, double now) {
   // matchOfNew[new index] = old slot index, or -1.
   std::vector<int> matchOfNew(inputs.size(), -1);
   matchBySequence(inputs, oldByRole[Prefix], newByRole[Prefix], matchOfNew);
-  matchBody(inputs, oldByRole[Body], newByRole[Body], caretIndex, matchOfNew);
+  size_t keptPrefix = 0, keptSuffix = 0;
+  if (numeric()) {
+    matchByEnds(inputs, oldByRole[Body], newByRole[Body], matchOfNew, keptPrefix, keptSuffix);
+  } else {
+    matchBody(inputs, oldByRole[Body], newByRole[Body], caretIndex, matchOfNew);
+  }
   matchBySequence(inputs, oldByRole[Suffix], newByRole[Suffix], matchOfNew);
+
+  // The numeric effect's cascade: the columns between the kept ends start
+  // one after another from the left, spread evenly over kNumericStagger of
+  // the duration however many there are, as SwiftUI's numeric text does. The
+  // old and the new character at the same distance into the change share a
+  // column.
+  std::vector<double> delayOfOld(slots_.size(), 0), delayOfNew(inputs.size(), 0);
+  if (numeric()) {
+    const auto& ob = oldByRole[Body];
+    const auto& nb = newByRole[Body];
+    const size_t oldChanged = ob.size() - keptPrefix - keptSuffix;
+    const size_t newChanged = nb.size() - keptPrefix - keptSuffix;
+    const size_t columns = std::max(oldChanged, newChanged);
+    const double spread = kNumericStagger * duration_;
+    for (size_t i = 0; columns > 1 && i < columns; ++i) {
+      const double delay = spread * static_cast<double>(i) / static_cast<double>(columns - 1);
+      if (i < oldChanged) delayOfOld[static_cast<size_t>(ob[keptPrefix + i])] = delay;
+      if (i < newChanged) delayOfNew[static_cast<size_t>(nb[keptPrefix + i])] = delay;
+    }
+  }
 
   std::vector<bool> used(slots_.size(), false);
   for (int m : matchOfNew) {
@@ -301,12 +374,27 @@ void ReflowEngine::commitText(int caretIndex, double now) {
     }
     return -1;
   };
+  // Nearest persisting neighbour before it in the old order.
+  const auto backAnchorForOld = [&](int slotIndex) -> int {
+    size_t pos = 0;
+    while (pos < oldLive.size() && oldLive[pos] != slotIndex) ++pos;
+    for (size_t j = pos; j-- > 0;) {
+      if (used[static_cast<size_t>(oldLive[j])]) return oldLive[j];
+    }
+    return -1;
+  };
 
   // A run of adjacent glyphs that are wholly replaced — no survivor inside it —
   // recedes as one shape instead of each glyph sliding a line box on its own. A
   // survivor breaks the run: it is right there to animate against.
+  // The numeric effect swaps each character in place, however many go at
+  // once, as SwiftUI's numeric text does: no run recedes as one.
+  const bool swap = numeric();
+  // d = +1: the new characters come down from above and the old ones sink
+  // (the value shrank); -1, the mirror image, which an odometer's digits do.
+  const double d = swap && !bodyGrew(inputs) ? 1.0 : -1.0;
   const auto closeRun = [&](const auto& extent) {
-    if (runBuf_.size() >= static_cast<size_t>(kGroupMin)) {
+    if (!swap && runBuf_.size() >= static_cast<size_t>(kGroupMin)) {
       double lo = 0, hi = 0;
       for (size_t k = 0; k < runBuf_.size(); ++k) {
         const auto [left, right] = extent(runBuf_[k]);
@@ -344,9 +432,13 @@ void ReflowEngine::commitText(int caretIndex, double now) {
       // Its anchor may be leaving now too: freeze where it is.
       if (s.anchorId >= 0) {
         const int a = slotIndexOf(s.anchorId);
-        if (a < 0 || !used[static_cast<size_t>(a)]) {
+        const int back = s.backAnchorId >= 0 ? slotIndexOf(s.backAnchorId) : -1;
+        const bool backGone = s.backAnchorId >= 0 && (back < 0 || !used[static_cast<size_t>(back)]);
+        if (a < 0 || !used[static_cast<size_t>(a)] || backGone) {
           s.anchorId = -1;
+          s.backAnchorId = -1;
           s.fromX = s.g.x;
+          if (s.numeric) s.toX = s.g.x;
         }
       }
       next.push_back(s);
@@ -357,6 +449,46 @@ void ReflowEngine::commitText(int caretIndex, double now) {
     s.entering = false;
     s.start = now;
     s.fromX = s.toX = s.g.x;
+    if (swap) {
+      // Shrinks to kNumericScale, fades on `grow`, blurs on `blurOut` and
+      // travels kNumericOffset line heights on the position spring. Between
+      // two kept glyphs it keeps its place in the gap as the gap closes (as
+      // SwiftUI's stays where it was while its neighbours close over it),
+      // rather than riding the one after it over the one before: deleting
+      // the last 8 of 8,888 would carry the comma onto the first 8 and the
+      // prefix. At an end it rides its one neighbour like any leaving glyph.
+      s.numeric = true;
+      s.grouped = false;
+      s.start = now + delayOfOld[i];
+      s.fromY = s.g.y;
+      s.toY = d * Numeric::kNumericOffset;
+      s.fromOpacity = s.g.opacity;
+      s.toOpacity = 0;
+      s.fromScale = s.g.scale;
+      s.toScale = Numeric::kNumericScale;
+      s.fromBlur = s.g.blur;
+      const int a = anchorForOld(static_cast<int>(i));
+      s.anchorId = a >= 0 ? slots_[static_cast<size_t>(a)].g.id : -1;
+      s.anchorBaseX = a >= 0 ? slots_[static_cast<size_t>(a)].g.x : 0;
+      s.backAnchorId = -1;
+      s.share = 1;
+      const int b = backAnchorForOld(static_cast<int>(i));
+      if (a >= 0 && b >= 0 && b != a) {
+        const Glyph& after = slots_[static_cast<size_t>(a)].g;
+        const Glyph& before = slots_[static_cast<size_t>(b)].g;
+        if (before.x < after.x) {
+          const double gapStart = before.x + before.width;
+          const double gap = after.x - gapStart;
+          const double centre = s.g.x + s.g.width / 2;
+          s.share = gap > 1e-9 ? clamp01((centre - gapStart) / gap) : 0.5;
+          s.backAnchorId = before.id;
+          s.backAnchorBaseX = before.x;
+        }
+      }
+      next.push_back(s);
+      continue;
+    }
+    s.numeric = false;
     s.fromY = s.g.y;
     // Everything leaves downwards (Torph): digits pass through the line box like
     // an odometer, separators drop back to where they came in from.
@@ -419,6 +551,8 @@ void ReflowEngine::commitText(int caretIndex, double now) {
       s.fromScale = s.g.scale;
       s.toScale = 1;
       s.anchorId = -1;
+      s.numeric = swap;
+      s.fromBlur = s.g.blur;
       next.push_back(s);
     } else {
       Slot s;
@@ -435,6 +569,15 @@ void ReflowEngine::commitText(int caretIndex, double now) {
       s.fadeTo = slide ? kSlideEnterFadeTo : kTextEnterFadeTo;
       s.fromScale = slide ? 1 : kFadeScale;
       s.toScale = 1;
+      if (swap) {
+        // Grows out of kNumericScale and a full blur, kNumericOffset line
+        // heights away on the side the change comes from.
+        s.numeric = true;
+        s.start = now + delayOfNew[i];
+        s.fromY = -d * Numeric::kNumericOffset;
+        s.fromScale = Numeric::kNumericScale;
+        s.fromBlur = 1;
+      }
       if (groupFlag_[i]) {
         // The same gesture in reverse: the run comes forward out of its centre.
         // Nothing to ride — the run is the whole event.
@@ -458,7 +601,7 @@ void ReflowEngine::commitText(int caretIndex, double now) {
         }
       }
       s.g = Glyph{nextId_++, in.character, in.role, in.kind, in.width, in.placeholder,
-                  s.fromX, s.fromY, 0, s.fromScale, false};
+                  s.fromX, s.fromY, 0, s.fromScale, false, s.fromBlur};
       next.push_back(s);
     }
   }
@@ -467,11 +610,36 @@ void ReflowEngine::commitText(int caretIndex, double now) {
   widthFrom_ = contentWidth_;
   targetWidth_ = x;
   widthStart_ = now;
+  widthNumeric_ = swap;
   animating_ = true;
   tick(now);
 }
 
 // MARK: - Matching
+
+/// The numeric effect's matching, SwiftUI's: the characters the old and the
+/// new text share at the start and at the end stay (a placeholder never pairs
+/// with a typed character); everything between them swaps, even a character
+/// that happens to sit at the same index, so deleting the 6 of 123,456 swaps
+/// "3,456" for ",345" while the sign leaving -1,234.56 swaps nothing else.
+void ReflowEngine::matchByEnds(const std::vector<Input>& inputs, const std::vector<int>& oldBody,
+                              const std::vector<int>& newBody, std::vector<int>& matchOfNew, size_t& prefix,
+                              size_t& suffix) const {
+  const auto same = [&](size_t o, size_t n) {
+    const Glyph& old = slots_[static_cast<size_t>(oldBody[o])].g;
+    const Input& in = inputs[static_cast<size_t>(newBody[n])];
+    return old.character == in.character && old.placeholder == in.placeholder;
+  };
+  const size_t shorter = std::min(oldBody.size(), newBody.size());
+  prefix = 0;
+  while (prefix < shorter && same(prefix, prefix)) ++prefix;
+  suffix = 0;
+  while (suffix < shorter - prefix && same(oldBody.size() - 1 - suffix, newBody.size() - 1 - suffix)) ++suffix;
+  for (size_t k = 0; k < prefix; ++k) matchOfNew[static_cast<size_t>(newBody[k])] = oldBody[k];
+  for (size_t j = 0; j < suffix; ++j) {
+    matchOfNew[static_cast<size_t>(newBody[newBody.size() - 1 - j])] = oldBody[oldBody.size() - 1 - j];
+  }
+}
 
 void ReflowEngine::matchBySequence(const std::vector<Input>& inputs, const std::vector<int>& oldIdx,
                                   const std::vector<int>& newIdx, std::vector<int>& matchOfNew) const {
@@ -678,15 +846,66 @@ bool ReflowEngine::tick(double now) {
   // A frame timed exactly `duration` after the start counts as finished (float slack).
   const auto progress = [&](double start) { return duration_ > 0 ? clamp01((now - start + 1e-9) / duration_) : 1.0; };
 
-  const double wp = progress(widthStart_);
-  contentWidth_ = widthFrom_ + (targetWidth_ - widthFrom_) * ease(wp);
-  if (wp < 1) moving = true;
+  const double D = duration_;
+  const double tail = Numeric::kNumericTail * D;
+  // The numeric clocks of a slot started at `start` (see RollingEngine.hpp).
+  const auto blendAt = [&](double start) { return damped(now - start, Numeric::kNumericPositionZeta, D); };
+
+  if (widthNumeric_) {
+    const double t = now - widthStart_;
+    contentWidth_ = t + 1e-9 >= tail ? targetWidth_ : widthFrom_ + (targetWidth_ - widthFrom_) * blendAt(widthStart_);
+    if (t + 1e-9 < tail) moving = true;
+  } else {
+    const double wp = progress(widthStart_);
+    contentWidth_ = widthFrom_ + (targetWidth_ - widthFrom_) * ease(wp);
+    if (wp < 1) moving = true;
+  }
 
   // Anchors first (glyphs that stay), then the glyphs riding along with them.
   for (int pass = 0; pass < 2; ++pass) {
     for (auto& s : slots_) {
       const bool anchored = s.anchorId >= 0;
       if ((pass == 0) == anchored) continue;
+      if (s.numeric) {
+        const double t = now - s.start;
+        const bool done = t + 1e-9 >= tail;
+        // Past the tail every clock is 1: the last pixel of the ring-out snaps.
+        const double b = done ? 1 : blendAt(s.start);
+        const double g = done ? 1 : damped(t, 1.0, Numeric::kNumericGrowSettle * D);
+        const double f = done ? 1 : damped(t, Numeric::kNumericFocusZeta, Numeric::kNumericFocusSettle * D);
+        const double o = done ? 1 : damped(t, 1.0, Numeric::kNumericBlurOutSettle * D);
+        if (anchored) {
+          const int a = slotIndexOf(s.anchorId);
+          const double base = s.g.exiting ? s.fromX : s.toX;
+          if (a >= 0) {
+            double shift = slots_[static_cast<size_t>(a)].g.x - s.anchorBaseX;
+            if (s.backAnchorId >= 0) {
+              const int back = slotIndexOf(s.backAnchorId);
+              if (back >= 0) {
+                const double backShift = slots_[static_cast<size_t>(back)].g.x - s.backAnchorBaseX;
+                shift = s.share * shift + (1 - s.share) * backShift;
+              } else {
+                s.backAnchorId = -1;
+              }
+            }
+            s.g.x = base + shift;
+          } else {
+            s.anchorId = -1;
+            s.backAnchorId = -1;
+            s.fromX = s.toX = base;
+            s.g.x = base;
+          }
+        } else {
+          s.g.x = s.fromX + (s.toX - s.fromX) * b;
+        }
+        // Only the offsets follow the position past 1 (its overshoot).
+        s.g.y = s.fromY + (s.toY - s.fromY) * b;
+        s.g.scale = s.fromScale + (s.toScale - s.fromScale) * g;
+        s.g.opacity = clamp01(s.fromOpacity + (s.toOpacity - s.fromOpacity) * g);
+        s.g.blur = s.g.exiting ? s.fromBlur + (1 - s.fromBlur) * o : s.fromBlur * (1 - f);
+        if (!done) moving = true;
+        continue;
+      }
       const double p = progress(s.start);
       const double e = ease(p);
       if (anchored) {
@@ -717,12 +936,42 @@ bool ReflowEngine::tick(double now) {
   }
 
   slots_.erase(std::remove_if(slots_.begin(), slots_.end(),
-                              [&](const Slot& s) { return s.g.exiting && progress(s.start) >= 1; }),
+                              [&](const Slot& s) { return s.g.exiting && now - s.start + 1e-9 >= span(s); }),
                slots_.end());
 
   animating_ = moving;
   publish();
   return moving;
+}
+
+double ReflowEngine::span(const Slot& slot) const {
+  return slot.numeric ? Numeric::kNumericTail * duration_ : duration_;
+}
+
+bool ReflowEngine::bodyGrew(const std::vector<Input>& inputs) const {
+  double before = 0, after = 0;
+  int beforeCount = 0, afterCount = 0;
+  const bool wasNumber = bodyNumber(
+      [&](const auto& visit) {
+        for (const auto& s : slots_) {
+          if (s.g.exiting || s.g.role != Body || s.g.placeholder) continue;
+          ++beforeCount;
+          visit(s.g.character, s.g.kind);
+        }
+      },
+      before);
+  const bool isNumber = bodyNumber(
+      [&](const auto& visit) {
+        for (const auto& in : inputs) {
+          if (in.role != Body || in.placeholder) continue;
+          ++afterCount;
+          visit(in.character, in.kind);
+        }
+      },
+      after);
+  // The same value retyped ("12" to "12.") reads by its length, as text does.
+  if (wasNumber && isNumber && before != after) return after > before;
+  return afterCount >= beforeCount;
 }
 
 bool ReflowEngine::needsFrames() const {
@@ -915,6 +1164,7 @@ void ReflowEngine::reset() {
   easing_ = 0;
   bounce_ = 0.15;
   effect_ = 0;
+  widthNumeric_ = false;
   pending_.clear();
   slots_.clear();
   glyphs_.clear();

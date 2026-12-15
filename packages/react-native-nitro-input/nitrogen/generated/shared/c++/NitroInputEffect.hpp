@@ -32,6 +32,7 @@ namespace margelo::nitro::nitroinput {
     AUTO      SWIFT_NAME(auto) = 0,
     SLIDE      SWIFT_NAME(slide) = 1,
     FADE      SWIFT_NAME(fade) = 2,
+    NUMERICTEXT      SWIFT_NAME(numerictext) = 3,
   } CLOSED_ENUM;
 
 } // namespace margelo::nitro::nitroinput
@@ -47,6 +48,7 @@ namespace margelo::nitro {
         case hashString("auto"): return margelo::nitro::nitroinput::NitroInputEffect::AUTO;
         case hashString("slide"): return margelo::nitro::nitroinput::NitroInputEffect::SLIDE;
         case hashString("fade"): return margelo::nitro::nitroinput::NitroInputEffect::FADE;
+        case hashString("numericText"): return margelo::nitro::nitroinput::NitroInputEffect::NUMERICTEXT;
         default: [[unlikely]]
           throw std::invalid_argument("Cannot convert \"" + unionValue + "\" to enum NitroInputEffect - invalid value!");
       }
@@ -56,6 +58,7 @@ namespace margelo::nitro {
         case margelo::nitro::nitroinput::NitroInputEffect::AUTO: return JSIConverter<std::string>::toJSI(runtime, "auto");
         case margelo::nitro::nitroinput::NitroInputEffect::SLIDE: return JSIConverter<std::string>::toJSI(runtime, "slide");
         case margelo::nitro::nitroinput::NitroInputEffect::FADE: return JSIConverter<std::string>::toJSI(runtime, "fade");
+        case margelo::nitro::nitroinput::NitroInputEffect::NUMERICTEXT: return JSIConverter<std::string>::toJSI(runtime, "numericText");
         default: [[unlikely]]
           throw std::invalid_argument("Cannot convert NitroInputEffect to JS - invalid value: "
                                     + std::to_string(static_cast<int>(arg)) + "!");
@@ -70,6 +73,7 @@ namespace margelo::nitro {
         case hashString("auto"):
         case hashString("slide"):
         case hashString("fade"):
+        case hashString("numericText"):
           return true;
         default:
           return false;
