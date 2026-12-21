@@ -72,6 +72,17 @@ async function closeKeyboard() {
   await sleep(300)
 }
 
+function inNestedStack(Screen: React.ComponentType) {
+  const Inner = createNativeStackNavigator()
+  return function Flow() {
+    return (
+      <Inner.Navigator screenOptions={{ headerShown: false }}>
+        <Inner.Screen name="detail" component={Screen} />
+      </Inner.Navigator>
+    )
+  }
+}
+
 describe('NitroInput keyboard handoff', () => {
   it('keeps the keyboard up when focus moves to another field', async () => {
     const first = createRef<NitroInputHandle>()
@@ -196,8 +207,9 @@ describe('NitroInput keyboard handoff', () => {
   // keyboard (a list whose search field was never focused), the keyboard goes
   // with the pop instead of staying up over it for keyboardHandoffMs. iOS
   // only: the handoff at the end of a pop is UIKit's.
-  if (Platform.OS === 'ios') {
-    it('lets the keyboard go after a pop back to a screen whose fields do not take it', async () => {
+  const iosStacks = Platform.OS === 'ios' ? ['single', 'nested'] : []
+  for (const stack of iosStacks) {
+    it(`lets the keyboard go after a pop back to a screen whose fields do not take it (${stack} stack)`, async () => {
       const Stack = createNativeStackNavigator()
       const navigation = createNavigationContainerRef<Record<string, undefined>>()
       const next = createRef<NitroInputHandle>()
@@ -212,7 +224,7 @@ describe('NitroInput keyboard handoff', () => {
           <NavigationContainer ref={navigation}>
             <Stack.Navigator screenOptions={{ headerShown: false }}>
               <Stack.Screen name="list" component={List} />
-              <Stack.Screen name="amount" component={Amount} />
+              <Stack.Screen name="amount" component={stack === 'nested' ? inNestedStack(Amount) : Amount} />
             </Stack.Navigator>
           </NavigationContainer>
         </View>
@@ -221,7 +233,9 @@ describe('NitroInput keyboard handoff', () => {
         await closeKeyboard()
         navigation.navigate('amount')
         await sleep(1200)
-        if (!Keyboard.isVisible()) return
+        await waitFor(() => expect(next.current).not.toBeNull())
+        if (!(await openKeyboard(next.current))) return
+        expect(next.current!.isFocused()).toBe(true)
         navigation.goBack()
         // The pop takes ~0.5 s; the 3 s hold would still have the keyboard up.
         await sleep(1500)
@@ -235,24 +249,25 @@ describe('NitroInput keyboard handoff', () => {
   // The same pop, back to a field that had the keyboard when it was covered:
   // that one takes it back (no refocus hook, UIKit's own return), so the
   // hold stays for it and the keyboard never closes.
-  if (Platform.OS === 'ios') {
-    it('keeps the keyboard for the covered field taking it back after a pop', async () => {
+  for (const stack of iosStacks) {
+    it(`keeps the keyboard for the covered field taking it back after a pop (${stack} stack)`, async () => {
       const Stack = createNativeStackNavigator()
       const navigation = createNavigationContainerRef<Record<string, undefined>>()
       const home = createRef<NitroInputHandle>()
+      const next = createRef<NitroInputHandle>()
       const log = keyboardRecorder()
       function Home() {
         return <NitroInput ref={home} defaultValue="home" keyboardHandoffMs={3000} style={{ margin: 20 }} />
       }
       function Next() {
-        return <NitroInput autoFocus defaultValue="next" keyboardHandoffMs={3000} style={{ margin: 20 }} />
+        return <NitroInput ref={next} autoFocus defaultValue="next" keyboardHandoffMs={3000} style={{ margin: 20 }} />
       }
       await render(
         <View style={{ flex: 1, height: 500 }}>
           <NavigationContainer ref={navigation}>
             <Stack.Navigator screenOptions={{ headerShown: false }}>
               <Stack.Screen name="home" component={Home} />
-              <Stack.Screen name="next" component={Next} />
+              <Stack.Screen name="next" component={stack === 'nested' ? inNestedStack(Next) : Next} />
             </Stack.Navigator>
           </NavigationContainer>
         </View>
@@ -262,6 +277,7 @@ describe('NitroInput keyboard handoff', () => {
         if (!(await openKeyboard(home.current))) return
         navigation.navigate('next')
         await sleep(1200)
+        expect(next.current?.isFocused()).toBe(true)
         const from = Date.now()
         navigation.goBack()
         await sleep(1500)

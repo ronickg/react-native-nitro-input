@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **iOS** Popping a nested stack can now dismiss the keyboard with the screen
+  instead of waiting out `keyboardHandoffMs`. A field on the screen underneath
+  can still take over the keyboard without it closing and reopening.
+
 ## 0.4.6
 
 - **`NitroInput` gets `transition="numeric"`.** The effect of SwiftUI's
