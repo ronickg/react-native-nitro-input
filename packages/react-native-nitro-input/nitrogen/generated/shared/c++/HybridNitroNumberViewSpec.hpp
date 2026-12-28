@@ -122,6 +122,8 @@ namespace margelo::nitro::nitroinput {
       virtual void setRevealMilestoneHold(std::optional<double> revealMilestoneHold) = 0;
       virtual std::optional<bool> getLoading() = 0;
       virtual void setLoading(std::optional<bool> loading) = 0;
+      virtual std::optional<bool> getHidden() = 0;
+      virtual void setHidden(std::optional<bool> hidden) = 0;
       virtual std::optional<double> getShimmerColor() = 0;
       virtual void setShimmerColor(std::optional<double> shimmerColor) = 0;
       virtual std::optional<double> getShimmerDuration() = 0;

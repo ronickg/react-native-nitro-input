@@ -187,6 +187,12 @@ abstract class HybridNitroNumberViewSpec: HybridView() {
   @get:Keep
   @set:DoNotStrip
   @set:Keep
+  abstract var hidden: Boolean?
+  
+  @get:DoNotStrip
+  @get:Keep
+  @set:DoNotStrip
+  @set:Keep
   abstract var shimmerColor: Double?
   
   @get:DoNotStrip

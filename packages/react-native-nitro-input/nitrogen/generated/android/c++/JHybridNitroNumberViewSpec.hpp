@@ -102,6 +102,8 @@ namespace margelo::nitro::nitroinput {
     void setRevealMilestoneHold(std::optional<double> revealMilestoneHold) override;
     std::optional<bool> getLoading() override;
     void setLoading(std::optional<bool> loading) override;
+    std::optional<bool> getHidden() override;
+    void setHidden(std::optional<bool> hidden) override;
     std::optional<double> getShimmerColor() override;
     void setShimmerColor(std::optional<double> shimmerColor) override;
     std::optional<double> getShimmerDuration() override;

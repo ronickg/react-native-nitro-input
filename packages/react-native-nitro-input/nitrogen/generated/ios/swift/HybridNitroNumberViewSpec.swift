@@ -36,6 +36,7 @@ public protocol HybridNitroNumberViewSpec_protocol: HybridObject, HybridView {
   var revealMilestones: [Double]? { get set }
   var revealMilestoneHold: Double? { get set }
   var loading: Bool? { get set }
+  var hidden: Bool? { get set }
   var shimmerColor: Double? { get set }
   var shimmerDuration: Double? { get set }
   var shimmerAngle: Double? { get set }

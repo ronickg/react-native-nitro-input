@@ -323,6 +323,15 @@ namespace margelo::nitro::nitroinput {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JBoolean> /* loading */)>("setLoading");
     method(_javaPart, loading.has_value() ? jni::JBoolean::valueOf(loading.value()) : nullptr);
   }
+  std::optional<bool> JHybridNitroNumberViewSpec::getHidden() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JBoolean>()>("getHidden");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(static_cast<bool>(__result->value())) : std::nullopt;
+  }
+  void JHybridNitroNumberViewSpec::setHidden(std::optional<bool> hidden) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JBoolean> /* hidden */)>("setHidden");
+    method(_javaPart, hidden.has_value() ? jni::JBoolean::valueOf(hidden.value()) : nullptr);
+  }
   std::optional<double> JHybridNitroNumberViewSpec::getShimmerColor() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JDouble>()>("getShimmerColor");
     auto __result = method(_javaPart);

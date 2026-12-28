@@ -179,6 +179,12 @@ export interface NitroNumberProps extends HybridViewProps {
    */
   loading?: boolean
   /**
+   * Draws four dots for the sign, the digits and the separators, and reads
+   * them aloud in the figure's place. The prefix and the suffix stay.
+   * Toggling fades between the two over `duration`. Default: `false`.
+   */
+  hidden?: boolean
+  /**
    * Color of the glint's core as a processed ARGB integer. Defaults to a light
    * neutral (`#D6D9E1`, or `#2B2E37` in dark mode).
    */

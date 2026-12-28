@@ -245,7 +245,8 @@ public:
   bool isRevealing() const { return reveal_.active; }
   /// Scale of the figure about its centre: a reveal's growth times its
   /// punches, times the change pop (`setPopOnChange`); 1 when idle.
-  double revealScale() const { return revealScale_ * popScale_; }
+  /// A hidden figure keeps still, or it would tell that it changed.
+  double revealScale() const { return 1 + (revealScale_ * popScale_ - 1) * (1 - hiddenFactor_); }
   /// Wall-clock length of a whole reveal (count, milestone holds, landing pop).
   double revealTotalSeconds() const;
 
@@ -279,9 +280,10 @@ public:
   enum TextSlot : int { PrefixText = 0, SuffixText = 1, GroupingText = 2, DecimalText = 3, SignText = 4 };
   static constexpr int kTextSlots = 5;
   struct TextChange {
-    /// Opacity of the arriving text and of the leaving one's complement, and
-    /// how far the slot's width has gone from the old text's to the new one's.
+    /// Opacity of the arriving text and of the leaving one's complement.
     double grow = 1;
+    /// How far the slot's width has gone from the old text's to the new one's.
+    double width = 1;
     /// The arriving text's focus (0 fully blurred, 1 sharp).
     double focus = 1;
     /// The leaving text's blur (0 sharp, 1 fully blurred).
@@ -294,6 +296,26 @@ public:
   /// and the duration of `setTiming`, whatever the transition.
   void changeText(int slot, double now);
   TextChange textChange(int slot) const;
+
+  // MARK: Hiding
+
+  /// Hides the figure (the sign, the digits and the separators) behind a
+  /// text of the renderer's that says nothing of it, or shows it again: the
+  /// one closes and fades like a leaving column as the other opens, on the
+  /// numeric transition's size-and-opacity clock over `setTiming`'s
+  /// duration. Values keep rolling underneath, undrawn. Snaps before a value
+  /// has been shown, with a zero duration, or under Reduce Motion.
+  void setHidden(bool hidden, double now);
+  /// 0 the figure is shown, 1 hidden. A renderer scales the width of every
+  /// wheel, the sign and the separators by 1 minus this, the text's by this.
+  double hiddenFactor() const { return hiddenFactor_; }
+  /// The opacity of the figure's glyphs and of the text's. The figure is gone
+  /// before its columns have closed enough to pile its digits up.
+  double hidingFigureOpacity() const;
+  double hiddenTextOpacity() const;
+  /// Whether the drawn width is still on its way to the settled one: hiding
+  /// or showing, or a roll that is not hidden.
+  bool isResizing() const { return hideStart_ >= 0 || (isRolling() && hiddenFactor_ < 1); }
 
   // MARK: Render state
 
@@ -444,6 +466,10 @@ private:
   /// Step response of a damped spring with damping ratio `zeta`, scaled so it
   /// has settled (within 2 %) at t == `settle`; 0 at t <= 0.
   static double damped(double t, double zeta, double settle);
+  /// How far a width that is not a column's (a swapped text, hiding) has gone
+  /// `local` seconds in: on the columns' own curve, so that the figure's width
+  /// has one, and what stands beside it can be given the same.
+  double widthClock(double local) const;
   static double wrap(double x);
   static double wrapTo(double x, int modulus);
   static int digitCount(uint64_t n);
@@ -503,6 +529,12 @@ private:
   TextChange textChanges_[kTextSlots];
   bool textActive_ = false;
   void applyText(double now);
+  bool hidden_ = false;
+  double hiddenFactor_ = 0;
+  double hideFrom_ = 0;
+  /// When the running hide or show started, -1 at rest.
+  double hideStart_ = -1;
+  void applyHidden(double now);
   /// Drops the running transition's layout state, for a path that rebuilds
   /// the wheels itself (a snap, a jump, a reveal): the decimal columns that
   /// were closing go with it.

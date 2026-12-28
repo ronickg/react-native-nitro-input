@@ -11,6 +11,7 @@
 #include "HybridNitroInputMeasureSpecSwift.hpp"
 #include "HybridNitroInputViewSpecSwift.hpp"
 #include "HybridNitroNumberFormatPlatformSpecSwift.hpp"
+#include "HybridNitroNumberMeasureSpecSwift.hpp"
 #include "HybridNitroNumberViewSpecSwift.hpp"
 #include "HybridNitroPlatformNumberFormatterSpecSwift.hpp"
 #include "HybridNitroTextMeasureSpecSwift.hpp"
@@ -121,6 +122,22 @@ namespace margelo::nitro::nitroinput::bridge::swift {
     }
     #endif
     NitroInput::HybridNitroNumberViewSpec_cxx& swiftPart = swiftWrapper->getSwiftPart();
+    return swiftPart.toUnsafe();
+  }
+  
+  // pragma MARK: std::shared_ptr<HybridNitroNumberMeasureSpec>
+  std::shared_ptr<HybridNitroNumberMeasureSpec> create_std__shared_ptr_HybridNitroNumberMeasureSpec_(void* NON_NULL swiftUnsafePointer) noexcept {
+    NitroInput::HybridNitroNumberMeasureSpec_cxx swiftPart = NitroInput::HybridNitroNumberMeasureSpec_cxx::fromUnsafe(swiftUnsafePointer);
+    return std::make_shared<margelo::nitro::nitroinput::HybridNitroNumberMeasureSpecSwift>(swiftPart);
+  }
+  void* NON_NULL get_std__shared_ptr_HybridNitroNumberMeasureSpec_(std__shared_ptr_HybridNitroNumberMeasureSpec_ cppType) {
+    std::shared_ptr<margelo::nitro::nitroinput::HybridNitroNumberMeasureSpecSwift> swiftWrapper = std::dynamic_pointer_cast<margelo::nitro::nitroinput::HybridNitroNumberMeasureSpecSwift>(cppType);
+    #ifdef NITRO_DEBUG
+    if (swiftWrapper == nullptr) [[unlikely]] {
+      throw std::runtime_error("Class \"HybridNitroNumberMeasureSpec\" is not implemented in Swift!");
+    }
+    #endif
+    NitroInput::HybridNitroNumberMeasureSpec_cxx& swiftPart = swiftWrapper->getSwiftPart();
     return swiftPart.toUnsafe();
   }
   

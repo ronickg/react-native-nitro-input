@@ -184,6 +184,11 @@ void JHybridNitroNumberViewStateUpdater::updateViewProps(jni::alias_ref<jni::JCl
     hybridView->setLoading(newProps->loading.get());
   }
   if (oldProps == nullptr
+        ? newProps->hidden.isProvided()
+        : !newProps->hidden.hasSameValue(oldProps->hidden)) {
+    hybridView->setHidden(newProps->hidden.get());
+  }
+  if (oldProps == nullptr
         ? newProps->shimmerColor.isProvided()
         : !newProps->shimmerColor.hasSameValue(oldProps->shimmerColor)) {
     hybridView->setShimmerColor(newProps->shimmerColor.get());

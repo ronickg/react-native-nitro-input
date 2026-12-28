@@ -29,6 +29,8 @@ final class NitroNumberView: UIView {
   // MARK: - Configuration
 
   struct Format: Equatable {
+    /// The figure is hidden behind `NumberFonts.hiddenText`.
+    var hidden = false
     var fractionDigits: Int = 0
     var minimumIntegerDigits: Int = 1
     var groupingSeparator: String = ""
@@ -50,7 +52,7 @@ final class NitroNumberView: UIView {
     case baseline, center, top, bottom
   }
 
-  struct Typography: Equatable {
+  struct Typography: Hashable {
     var fontSize: CGFloat = 32
     var prefixFontSize: CGFloat? = nil
     var suffixFontSize: CGFloat? = nil
@@ -190,6 +192,10 @@ final class NitroNumberView: UIView {
           engine.setDigitMax(Int32(power), Int32(max))
         }
       }
+      if format.hidden != oldValue.hidden {
+        applyReduceMotion()
+        engine.setHidden(format.hidden, CACurrentMediaTime())
+      }
       // Played in a glyph-swap transition; snaps otherwise (see the engine).
       engine.changeFormat(Int32(format.fractionDigits), Int32(format.minimumIntegerDigits), CACurrentMediaTime())
       if engine.hasShownValue() {
@@ -299,17 +305,12 @@ final class NitroNumberView: UIView {
 
   // MARK: - Fonts
 
-  private enum GlyphRole {
+  enum GlyphRole {
     /// The integer digits, the sign and the grouping separators.
     case digit
     case prefix, suffix
     /// The fraction digits and the decimal separator (`fractionFontSize`, `fractionColor`).
     case fraction
-  }
-
-  private struct GlyphKey: Hashable {
-    let text: String
-    let role: GlyphRole
   }
 
   /// Images every NitroNumber shares, kept while they are in use. A numeric
@@ -381,12 +382,8 @@ final class NitroNumberView: UIView {
     }
   }
 
-  /// Digit / prefix / suffix fonts with per-glyph caches.
-  private final class FontSet {
-    let digit: UIFont
-    let prefix: UIFont
-    let suffix: UIFont
-    let fraction: UIFont
+  /// `NumberFonts` with what drawing adds: colours, alignment and per-glyph image caches.
+  private final class FontSet: NumberFonts {
     /// The text color resolved for the view's traits: the glyph images bake it
     /// in, and `.label` is dynamic (see `traitCollectionDidChange`).
     let color: UIColor
@@ -397,35 +394,12 @@ final class NitroNumberView: UIView {
     let prefixAlign: AffixAlign
     let suffixAlign: AffixAlign
     let fractionAlign: AffixAlign
-    /// The glyphs drawn for 0…9.
-    let glyphs: [String]
     private let glyphsKey: String
-    /// Letter spacing after a digit / prefix / suffix glyph, and the spacing at the affix seams (nil: the letter spacing), scaled with the fonts.
-    let digitSpacing: CGFloat
-    let prefixLetterSpacing: CGFloat
-    let suffixLetterSpacing: CGFloat
-    let fractionLetterSpacing: CGFloat
-    let prefixSeam: CGFloat?
-    let suffixSeam: CGFloat?
     let prefixOffset: CGFloat
     let suffixOffset: CGFloat
-    /// Height of the line box (the digit font's line height).
-    let lineHeight: CGFloat
     /// The numeric transition's blur radius at full blur, in line heights.
     let numericBlur: CGFloat = NitroNumberView.numericBlur
-    /// Width of the widest digit glyph.
-    private(set) var digitWidth: CGFloat = 0
-    /// Each digit at its own advance instead of the widest's (`tabularNums={false}`).
-    let proportional: Bool
-    /// The advance of each digit 0…9.
-    private(set) var digitWidths: [CGFloat] = []
-    /// The same for the fraction digits, in their own font.
-    private(set) var fractionDigitWidth: CGFloat = 0
-    private(set) var fractionDigitWidths: [CGFloat] = []
-    // Keyed by a value type rather than a concatenated string: a lookup on the
-    // frame path must not allocate.
     private var glyphCache: [GlyphKey: NSAttributedString] = [:]
-    private var widthCache: [GlyphKey: CGFloat] = [:]
     private var inkDescentCache: [GlyphKey: CGFloat] = [:]
 
     /// The rasterized glyphs and strips are shared by every rolling number
@@ -502,11 +476,6 @@ final class NitroNumberView: UIView {
       // The view's own display, not the main screen's (deprecated, and absent on visionOS).
       renderScale = max(1, traits.displayScale)
       let scale = NitroNumberView.systemFontMultiplier(t)
-      proportional = !t.tabularNums
-      digit = NitroNumberView.makeFont(size: t.fontSize * scale, weight: t.fontWeight, family: t.fontFamily, tabular: t.tabularNums)
-      prefix = NitroNumberView.makeFont(size: (t.prefixFontSize ?? t.fontSize) * scale, weight: t.fontWeight, family: t.fontFamily, tabular: t.tabularNums)
-      suffix = NitroNumberView.makeFont(size: (t.suffixFontSize ?? t.fontSize) * scale, weight: t.fontWeight, family: t.fontFamily, tabular: t.tabularNums)
-      fraction = NitroNumberView.makeFont(size: (t.fractionFontSize ?? t.fontSize) * scale, weight: t.fontWeight, family: t.fontFamily, tabular: t.tabularNums)
       color = t.color.resolvedColor(with: traits)
       prefixColor = (t.prefixColor ?? t.color).resolvedColor(with: traits)
       suffixColor = (t.suffixColor ?? t.color).resolvedColor(with: traits)
@@ -518,45 +487,16 @@ final class NitroNumberView: UIView {
       prefixAlign = t.prefixAlign
       suffixAlign = t.suffixAlign
       fractionAlign = t.fractionAlign
-      glyphs = t.digitGlyphs.count == 10 && !t.digitGlyphs.contains(where: \.isEmpty) ? t.digitGlyphs : (0...9).map { String($0) }
-      glyphsKey = glyphs.joined(separator: "|")
-      digitSpacing = t.letterSpacing * scale
-      prefixLetterSpacing = t.letterSpacing * scale * (prefix.pointSize / digit.pointSize)
-      suffixLetterSpacing = t.letterSpacing * scale * (suffix.pointSize / digit.pointSize)
-      fractionLetterSpacing = t.letterSpacing * scale * (fraction.pointSize / digit.pointSize)
-      prefixSeam = t.prefixSpacing.map { $0 * scale }
-      suffixSeam = t.suffixSpacing.map { $0 * scale }
       prefixOffset = t.prefixOffset * scale
       suffixOffset = t.suffixOffset * scale
-      lineHeight = ceil(digit.lineHeight)
-      digitWidths = (0...9).map { width(of: glyphs[$0], role: .digit) }
-      digitWidth = digitWidths.max() ?? 0
-      fractionDigitWidths = (0...9).map { width(of: glyphs[$0], role: .fraction) }
-      fractionDigitWidth = fractionDigitWidths.max() ?? 0
-    }
-
-    /// The widest digit of `role`'s font (the digits' or the fraction's).
-    func digitWidth(for role: GlyphRole) -> CGFloat {
-      role == .fraction ? fractionDigitWidth : digitWidth
-    }
-
-    func digitWidths(for role: GlyphRole) -> [CGFloat] {
-      role == .fraction ? fractionDigitWidths : digitWidths
+      glyphsKey = Self.digitGlyphs(t).joined(separator: "|")
+      super.init(t)
     }
 
     /// The vertical centre of a `role` digit in the line box (a swapping glyph's).
     func digitCenterY(for role: GlyphRole) -> CGFloat {
       guard role == .fraction else { return lineHeight / 2 }
       return top(for: .fraction, text: glyphs[0], lineTop: 0) + fraction.lineHeight / 2
-    }
-
-    func font(for role: GlyphRole) -> UIFont {
-      switch role {
-      case .digit: return digit
-      case .prefix: return prefix
-      case .suffix: return suffix
-      case .fraction: return fraction
-      }
     }
 
     func attributed(_ text: String, role: GlyphRole) -> NSAttributedString {
@@ -568,14 +508,6 @@ final class NitroNumberView: UIView {
       ])
       glyphCache[key] = string
       return string
-    }
-
-    func width(of text: String, role: GlyphRole) -> CGFloat {
-      let key = GlyphKey(text: text, role: role)
-      if let cached = widthCache[key] { return cached }
-      let width = attributed(text, role: role).size().width
-      widthCache[key] = width
-      return width
     }
 
     /// The glyph rasterized once (text color baked in, at screen density) so a
@@ -805,23 +737,23 @@ final class NitroNumberView: UIView {
       return descent
     }
 
+    /// Down from the digits' line box to the hidden figure's: a font draws its
+    /// bullet for lowercase text, and the dots stand in the middle of the digits.
+    private lazy var hiddenShift: CGFloat = {
+      func middle(_ text: String) -> CGFloat {
+        let bounds = CTLineGetImageBounds(CTLineCreateWithAttributedString(attributed(text, role: .digit)), nil)
+        return bounds.isNull ? 0 : bounds.midY
+      }
+      return ((middle(NumberFonts.hiddenText) - middle(glyphs.joined())) * renderScale).rounded() / renderScale
+    }()
+
     /// Top of the glyph's line box for `role` drawing `text`, given the top of the digit line box.
     func top(for role: GlyphRole, text: String, lineTop: CGFloat) -> CGFloat {
       switch role {
-      case .digit: return lineTop
+      case .digit: return text == NumberFonts.hiddenText ? lineTop + hiddenShift : lineTop
       case .fraction: return alignedTop(for: role, text: text, lineTop: lineTop)
       case .prefix: return alignedTop(for: role, text: text, lineTop: lineTop) + prefixOffset
       case .suffix: return alignedTop(for: role, text: text, lineTop: lineTop) + suffixOffset
-      }
-    }
-
-    /// Letter spacing after a glyph of `role`.
-    func spacing(for role: GlyphRole) -> CGFloat {
-      switch role {
-      case .digit: return digitSpacing
-      case .prefix: return prefixLetterSpacing
-      case .suffix: return suffixLetterSpacing
-      case .fraction: return fractionLetterSpacing
       }
     }
 
@@ -1029,7 +961,7 @@ final class NitroNumberView: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    if awaitingLayout, abs(bounds.width - lastReportedSize.width) <= 1 { awaitingLayout = false }
+    if awaitingLayout, boxFollowsReport { awaitingLayout = false }
     learnAnchor()
     // The shrink-to-fit scale and alignment depend on the bounds.
     render()
@@ -1092,13 +1024,14 @@ final class NitroNumberView: UIView {
     stopDisplayLink()
     engine.reset()
     fontScale = 1
+    fittedBox = 0
+    fitStart = nil
     lastReportedSize = .zero
     leavingText = [nil, nil, nil, nil, nil]
     moving = false
     autoAnchor = nil
     awaitingLayout = false
-    laidFrame = nil
-    pendingSizeReport = false
+    vantages = []
     format = Format()
     typography = Typography()
     timing = Timing()
@@ -1229,9 +1162,6 @@ final class NitroNumberView: UIView {
     let wasRevealing = engine.isRevealing()
     let reachedBefore = Int(engine.revealMilestonesReached())
     _ = engine.tick(CACurrentMediaTime())
-    if pendingSizeReport, !engine.isRolling() {
-      reportIntrinsicSize()
-    }
     updateDisplayLinkNeed()
     render()
     if wasRevealing {
@@ -1326,19 +1256,54 @@ final class NitroNumberView: UIView {
     }
   }
 
-  /// Shrink-to-fit scale for the current bounds and the content as it is drawn
-  /// *right now* (including half-appeared wheels): the amount shrinks and grows
-  /// continuously in step with the roll and never overflows.
+  /// The figure's width as last drawn, before the shrink-to-fit scale.
+  private var contentWidth: CGFloat = 0
+
+  /// The width the figure is fitted to, as last drawn.
+  private var fittedBox: CGFloat = 0
+
+  /// What was on screen when the change being played set off: the figure's
+  /// width, the box it was fitted to, and the settled width it now goes to.
+  private var fitStart: (settled: CGFloat, content: CGFloat, box: CGFloat)?
+
+  /// The box to fit a figure `contentWidth` wide to. The view takes its new
+  /// width at once and the digits open and close over it, so the box to fit
+  /// goes from the old width to the new one as far as the figure has: the
+  /// amount scales in step with the roll, and never dips and grows back.
+  private func boxToFit(contentWidth: CGFloat) -> CGFloat {
+    guard engine.isResizing(), fittedBox > 0 else {
+      fitStart = nil
+      return bounds.width
+    }
+    let settled = settledWidth()
+    if fitStart == nil || abs(fitStart!.settled - settled) > 0.5 {
+      fitStart = (settled, self.contentWidth, fittedBox)
+    }
+    let start = fitStart!
+    let way = settled - start.content
+    guard abs(way) > 0.5 else { return bounds.width }
+    let gone = max(0, min(1, (contentWidth - start.content) / way))
+    return start.box + (bounds.width - start.box) * gone
+  }
+
+  /// Shrink-to-fit scale for the content as it is drawn *right now* (including
+  /// half-appeared wheels).
   private func updateFontScale(contentWidth: CGFloat) {
     var scale: CGFloat = 1
-    if typography.adjustsFontSizeToFit, bounds.width > 0, contentWidth > bounds.width {
-      scale = max(min(1, typography.minimumFontScale), bounds.width / contentWidth)
+    if typography.adjustsFontSizeToFit, bounds.width > 0 {
+      let box = boxToFit(contentWidth: contentWidth)
+      // The box came through layout in single precision: a hair short is no reason to shrink.
+      if contentWidth > box + 0.01 {
+        scale = max(min(1, typography.minimumFontScale), box / contentWidth)
+      }
+      fittedBox = box
     }
+    self.contentWidth = contentWidth
     fontScale = scale
   }
 
   /// Dynamic Type multiplier for `allowFontScaling`, capped by `maxFontSizeMultiplier`.
-  private static func systemFontMultiplier(_ t: Typography) -> CGFloat {
+  static func systemFontMultiplier(_ t: Typography) -> CGFloat {
     guard t.allowFontScaling else { return 1 }
     let multiplier = UIFontMetrics(forTextStyle: .body).scaledValue(for: 100) / 100
     if t.maxFontSizeMultiplier > 0 {
@@ -1347,7 +1312,7 @@ final class NitroNumberView: UIView {
     return multiplier
   }
 
-  private static func makeFont(size: CGFloat, weight: CGFloat, family: String?, tabular: Bool) -> UIFont {
+  static func makeFont(size: CGFloat, weight: CGFloat, family: String?, tabular: Bool) -> UIFont {
     let uiWeight = uiWeight(weight)
     let traits: [UIFontDescriptor.TraitKey: Any] = [.weight: uiWeight]
     var base: UIFont
@@ -1375,6 +1340,11 @@ final class NitroNumberView: UIView {
     return UIFont(descriptor: descriptor, size: size)
   }
 
+  /// Whether `makeFont` finds `family`, rather than falling back to the system font.
+  static func isFontAvailable(_ family: String) -> Bool {
+    UIFont(name: family, size: 12) != nil || !UIFont.fontNames(forFamilyName: family).isEmpty
+  }
+
   private static func uiWeight(_ w: CGFloat) -> UIFont.Weight {
     switch w {
     case ..<150: return .ultraLight
@@ -1400,7 +1370,11 @@ final class NitroNumberView: UIView {
     var kind: ElementKind
     var width: CGFloat
     var fullWidth: CGFloat
+    /// How far the cell is open, 0…1; the spacing after it follows.
     var factor: Double
+    /// Its glyph's opacity while it opens or closes, and `fade`, the part of it that hiding takes.
+    var opacity: Float
+    var fade: Double = 1
     /// A text slot swapping: its slot, the text leaving, and the side it keeps to (-1 left, 0 centre, 1 right).
     var slot = -1
     var fromText: String?
@@ -1427,15 +1401,23 @@ final class NitroNumberView: UIView {
     let fonts = self.fonts
     // The decimal columns laid out now: more than the format's while dropped ones close.
     let fd = animated ? Int(engine.displayFractionDigits()) : format.fractionDigits
+    let hidden = animated ? engine.hiddenFactor() : (format.hidden ? 1 : 0)
     let decimal = animated ? engine.decimalFactor() : 1
+    // Hiding closes the figure's cells as the hidden text's opens.
+    let shown = 1 - hidden
+    let fade = engine.hidingFigureOpacity()
 
-    func addGlyph(_ text: String, role: GlyphRole, factor: Double, slot: Int = -1, anchor: Int = 1) {
+    func addGlyph(_ text: String, role: GlyphRole, factor open: Double, slot: Int = -1, anchor: Int = 1, share: Double = 1, fade: Double = 1) {
+      let factor = open * share
       guard factor > 0 else { return }
+      let opacity = Self.openingOpacity(open) * Float(fade)
       // A slot swapping its text: the width eases from the old text's to the new one's.
       if animated, slot >= 0, let from = leavingText[slot], from != text {
         let change = engine.textChange(Int32(slot))
         if change.active {
-          let g = CGFloat(max(0, min(1, change.grow)))
+          let g = CGFloat(change.width)
+          // A text that comes from nothing overhangs its cell as an opening digit does.
+          let opacity = from.isEmpty ? opacity * Self.openingOpacity(change.width) : opacity
           let fromWidth = fonts.width(of: from, role: role)
           let toWidth = text.isEmpty ? 0 : fonts.width(of: text, role: role)
           elements.append(Element(
@@ -1443,6 +1425,7 @@ final class NitroNumberView: UIView {
             width: (fromWidth + (toWidth - fromWidth) * g) * CGFloat(factor),
             fullWidth: max(fromWidth, toWidth),
             factor: factor,
+            opacity: opacity,
             slot: slot,
             fromText: from,
             anchor: anchor
@@ -1452,7 +1435,7 @@ final class NitroNumberView: UIView {
       }
       guard !text.isEmpty else { return }
       let width = fonts.width(of: text, role: role)
-      elements.append(Element(kind: .glyph(text, role), width: width * CGFloat(factor), fullWidth: width, factor: factor))
+      elements.append(Element(kind: .glyph(text, role), width: width * CGFloat(factor), fullWidth: width, factor: factor, opacity: opacity))
     }
 
     // Under a right-to-left layout the prefix belongs at the start edge - the
@@ -1473,29 +1456,30 @@ final class NitroNumberView: UIView {
       addGlyph(affixes.suffixGap, role: .suffix, factor: 1)
     } else {
       // Sign first, then the currency prefix: "-$1,234.50".
-      addGlyph(signGlyph, role: .digit, factor: signFactor, slot: Self.signText, anchor: 1)
+      addGlyph(signGlyph, role: .digit, factor: signFactor, slot: Self.signText, anchor: 1, share: shown, fade: fade)
       addGlyph(affixes.prefixInk, role: .prefix, factor: 1, slot: Self.prefixText, anchor: 1)
     }
     var power = wheels.count - 1
     while power >= 0 {
       let wheel = wheels[power]
-      if wheel.width > 0 {
+      if wheel.width * shown > 0 {
         let role: GlyphRole = power < fd ? .fraction : .digit
         let advance = digitAdvance(wheel, power: power, role: role, fonts: fonts, settled: !animated)
-        elements.append(Element(kind: .wheel(power), width: advance * CGFloat(wheel.width), fullWidth: advance, factor: wheel.width, role: role))
+        elements.append(Element(kind: .wheel(power), width: advance * CGFloat(wheel.width * shown), fullWidth: advance, factor: wheel.width * shown, opacity: Self.openingOpacity(wheel.width) * Float(fade), fade: fade, role: role))
       }
       if power > fd, Self.isGroupBoundary(power - fd, sizes: format.groupingSizes) {
-        addGlyph(format.groupingSeparator, role: .digit, factor: wheel.width, slot: Self.groupingText, anchor: 0)
+        addGlyph(format.groupingSeparator, role: .digit, factor: wheel.width, slot: Self.groupingText, anchor: 0, share: shown, fade: fade)
       }
       if fd > 0, power == fd {
-        addGlyph(format.decimalSeparator, role: .fraction, factor: decimal, slot: Self.decimalText, anchor: 0)
+        addGlyph(format.decimalSeparator, role: .fraction, factor: decimal, slot: Self.decimalText, anchor: 0, share: shown, fade: fade)
       }
       power -= 1
     }
+    addGlyph(NumberFonts.hiddenText, role: .digit, factor: 1, share: hidden, fade: engine.hiddenTextOpacity())
     if rtl {
       addGlyph(affixes.prefixGap, role: .prefix, factor: 1)
       addGlyph(affixes.prefixInk, role: .prefix, factor: 1, slot: Self.prefixText, anchor: -1)
-      addGlyph(signGlyph, role: .digit, factor: signFactor, slot: Self.signText, anchor: -1)
+      addGlyph(signGlyph, role: .digit, factor: signFactor, slot: Self.signText, anchor: -1, share: shown, fade: fade)
     } else {
       addGlyph(affixes.suffixInk, role: .suffix, factor: 1, slot: Self.suffixText, anchor: -1)
     }
@@ -1505,7 +1489,7 @@ final class NitroNumberView: UIView {
   /// Whether a grouping separator follows the `k`th integer digit counted
   /// from the decimal point: every three by default, or `sizes` (the first
   /// group, then each later one: [3, 2] is 12,34,567). A size of 0 is none.
-  private static func isGroupBoundary(_ k: Int, sizes: [Int]) -> Bool {
+  static func isGroupBoundary(_ k: Int, sizes: [Int]) -> Bool {
     let primary = sizes.first ?? 3
     guard primary > 0, k >= primary else { return false }
     let secondary = sizes.count > 1 ? sizes[1] : primary
@@ -1599,25 +1583,55 @@ final class NitroNumberView: UIView {
   /// never hands a Hybrid View its resolved direction.
   var isRTL: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
 
-  /// `.auto` resolved: in a box that hugs the figure, the edge the box kept
-  /// the last time it changed width (`learnAnchor`), else the start edge of
-  /// the layout direction. The rest are already absolute.
-  private var resolvedAlignment: Alignment {
-    guard alignment == .auto else { return alignment }
-    if let autoAnchor, hugsFigure { return autoAnchor }
-    return isRTL ? .right : .left
+  /// The point of the box the figure is held by, 0 its left edge and 1 its
+  /// right. `.auto` is, in a box that hugs the figure, the point that stayed
+  /// put the last time the box changed width (`learnAnchor`), else the start
+  /// edge of the layout direction. The rest are already absolute.
+  private var resolvedAnchor: CGFloat {
+    switch alignment {
+    case .left: return 0
+    case .center: return 0.5
+    case .right: return 1
+    case .auto:
+      if let autoAnchor, hugsFigure { return autoAnchor }
+      return isRTL ? 1 : 0
+    }
   }
 
   // A box that hugs the figure is as wide as the figure at rest, so its
   // alignment only shows while the figure grows or shrinks: the box takes the
-  // new width at once and the digits open or close inside it. Which edge they
-  // keep to is the edge the parent keeps the box to: a figure at the end of a
+  // new width at once and the digits open or close over it. Which point they
+  // keep to is the one the parent keeps the box to: a figure at the end of a
   // row (`justifyContent: 'space-between'`) keeps its right edge, and
   // start-aligned it jumped a digit to the left and then opened a gap after
   // its prefix. So `.auto` follows the box: the edge that stayed put when its
-  // width last changed, both for a centred box.
-  private var autoAnchor: Alignment?
-  private var laidFrame: CGRect?
+  // width last changed, the middle of a centred box, and the point in between
+  // (or beyond) when a neighbour's change moved the box as well.
+  private var autoAnchor: CGFloat?
+
+  /// The box as one of the views above it sees it: that view, its width, and the box's edges in it.
+  private struct Vantage {
+    let view: ObjectIdentifier
+    let width: CGFloat
+    let left: CGFloat
+    let right: CGFloat
+  }
+  private var vantages: [Vantage] = []
+
+  /// The box seen from every view above it, up to one as wide as the window.
+  /// Fabric wraps a Hybrid View in its component view: the first is that one's parent.
+  private func currentVantages() -> [Vantage] {
+    guard let window else { return [] }
+    var out: [Vantage] = []
+    var next = superview?.superview
+    while let view = next {
+      let frame = convert(bounds, to: view)
+      out.append(Vantage(view: ObjectIdentifier(view), width: view.bounds.width, left: frame.minX, right: frame.maxX))
+      if view.bounds.width >= window.bounds.width { break }
+      next = view.superview
+    }
+    return out
+  }
 
   /// A size reported and not yet laid out by React: for a frame or two the box
   /// still has the old width. Counted as hugging, or a shrinking figure fell
@@ -1625,24 +1639,39 @@ final class NitroNumberView: UIView {
   private var awaitingLayout = false
 
   private var hugsFigure: Bool {
-    lastReportedSize.width > 0 && (awaitingLayout || abs(bounds.width - lastReportedSize.width) <= 1)
+    lastReportedSize.width > 0 && (awaitingLayout || boxFollowsReport)
   }
 
-  /// Where the box sits in the view that lays it out (Fabric wraps a Hybrid
-  /// View in its component view, whose parent that is).
+  /// The box has the reported width, or less where it was given less and the figure shrinks to fit it.
+  private var boxFollowsReport: Bool {
+    guard lastReportedSize.width > 0 else { return false }
+    let short = lastReportedSize.width - bounds.width
+    return abs(short) <= 1 || (typography.adjustsFontSizeToFit && short > 0)
+  }
+
+  /// Which point the box kept, since its size was last reported or laid out. A
+  /// view above that changed width along with the box hugs it, as a wrapper or
+  /// a pill does, and its own parent has moved the two together: the first view
+  /// that kept its width is the one to ask.
   private func learnAnchor() {
-    guard let container = superview, let parent = container.superview else { return }
-    let frame = convert(bounds, to: parent)
-    defer { laidFrame = frame }
-    guard let previous = laidFrame, abs(frame.width - previous.width) > 0.5 else { return }
-    let dl = frame.minX - previous.minX
-    let dr = frame.maxX - previous.maxX
-    if abs(dl) <= 0.5 {
-      autoAnchor = .left
-    } else if abs(dr) <= 0.5 {
-      autoAnchor = .right
-    } else if abs(dl + dr) <= 1 {
-      autoAnchor = .center
+    let before = vantages
+    vantages = currentVantages()
+    for (a, b) in zip(before, vantages) {
+      guard a.view == b.view else { return }
+      let dl = b.left - a.left
+      let dr = b.right - a.right
+      guard abs(dr - dl) > 0.5 else { return }
+      if abs(b.width - a.width) > 0.5 { continue }
+      if abs(dl) <= 0.5 {
+        autoAnchor = 0
+      } else if abs(dr) <= 0.5 {
+        autoAnchor = 1
+      } else if abs(dl + dr) <= 1 {
+        autoAnchor = 0.5
+      } else {
+        autoAnchor = min(max(dl / (dl - dr), -2), 3)
+      }
+      return
     }
   }
 
@@ -1651,7 +1680,7 @@ final class NitroNumberView: UIView {
   /// Splits an affix from the space it keeps against the digits: a prefix's
   /// trailing run, a suffix's leading one. An affix that is all space is one
   /// block.
-  private static func splitAffix(_ text: String, spaceAtEnd: Bool) -> (ink: String, gap: String) {
+  static func splitAffix(_ text: String, spaceAtEnd: Bool) -> (ink: String, gap: String) {
     let scalars = Array(text.unicodeScalars)
     var n = 0
     while n < scalars.count, affixSpaces.contains(spaceAtEnd ? scalars[scalars.count - 1 - n] : scalars[n]) {
@@ -1665,7 +1694,7 @@ final class NitroNumberView: UIView {
   }
 
   private func settledWidth() -> CGFloat {
-    let count = Int(engine.settledPowerCount())
+    let count = format.hidden ? 0 : Int(engine.settledPowerCount())
     settledWheels.removeAll(keepingCapacity: true)
     for _ in 0..<count {
       settledWheels.append(Engine.Wheel(position: 0, width: 1, linear: false, blankZero: false, fromGlyph: -1, toGlyph: -1, blend: 1, fromAbove: true, focus: 1, grow: 1, blurOut: 1, flash: 0, flashUp: true, progress: 1))
@@ -1676,6 +1705,7 @@ final class NitroNumberView: UIView {
 
   /// Formats the target the way it is displayed, for VoiceOver.
   private func accessibleText() -> String {
+    if format.hidden { return format.prefix + NumberFonts.hiddenText + format.suffix }
     let fd = format.fractionDigits
     var digits = ""
     var power = Int(engine.settledPowerCount()) - 1
@@ -1712,30 +1742,21 @@ final class NitroNumberView: UIView {
     set {}
   }
 
-  /// A narrower settled size waiting for the current roll to finish before it is reported.
-  private var pendingSizeReport = false
-
   private func reportIntrinsicSize() {
     // The reported size is always the full-size one: with shrink-to-fit the view
     // keeps its height and the scaled number is centred inside it when drawing.
-    let size = CGSize(width: ceil(settledWidth()), height: fonts.lineHeight)
-    guard abs(size.width - lastReportedSize.width) > 0.01 || abs(size.height - lastReportedSize.height) > 0.01 else {
-      pendingSizeReport = false
-      return
-    }
-    // Growing: report right away so React widens the box before the new digit has
-    // fully appeared (the view is not clipped meanwhile). Shrinking mid-roll: keep
-    // the wider box until the roll has finished, otherwise adjustsFontSizeToFit
-    // would squeeze the still-rolling digits into the smaller box and the whole
-    // amount would visibly shrink and grow back.
-    if lastReportedSize != .zero, size.width < lastReportedSize.width, engine.isRolling() {
-      pendingSizeReport = true
-      return
-    }
-    pendingSizeReport = false
+    // Up to the pixel, as `NitroNumber` rounds the measured one (`pixelSize`): a
+    // change within one moves no box, and there is no layout to wait for.
+    let scale = fonts.renderScale
+    let size = CGSize(width: ceil(settledWidth() * scale - 0.01) / scale, height: fonts.lineHeight)
+    guard abs(size.width - lastReportedSize.width) > 0.01 || abs(size.height - lastReportedSize.height) > 0.01 else { return }
+    // Reported as the change sets off, wider or narrower, so what stands beside
+    // the figure moves with it; the view is not clipped while its digits open or
+    // close over the box.
     // Only a box that hugged the old size will follow the new one.
-    awaitingLayout = lastReportedSize.width > 0 && abs(bounds.width - lastReportedSize.width) <= 1
+    awaitingLayout = boxFollowsReport
     lastReportedSize = size
+    vantages = currentVantages()
     onIntrinsicSizeChange?(size)
   }
 
@@ -1748,7 +1769,9 @@ final class NitroNumberView: UIView {
       clearSlots()
       return
     }
-    let wantBitmap = engine.loadingProgress() > 0
+    // The bitmap ends at the bounds: digits still closing over a narrower box go without the glint.
+    let overhangs = engine.isResizing() && contentWidth * fontScale > bounds.width + 1
+    let wantBitmap = engine.loadingProgress() > 0 && !overhangs
     if wantBitmap != usesBitmap {
       usesBitmap = wantBitmap
       contentLayer.isHidden = wantBitmap
@@ -1815,10 +1838,10 @@ final class NitroNumberView: UIView {
       switch element.kind {
       case .wheel(let index):
         let wheel = wheels[index]
-        let opacity = Self.openingOpacity(wheel.width)
+        let opacity = element.opacity
         if slot.opacity != opacity {
           slot.layer.opacity = opacity
-          slot.overlay?.opacity = Float(wheel.width)
+          slot.overlay?.opacity = Float(wheel.width * element.fade)
           slots[i].opacity = opacity
         }
         let strip = slot.inner
@@ -1834,7 +1857,7 @@ final class NitroNumberView: UIView {
             // Above every container, unclipped, so the blur's haze stays whole.
             let overlay = QuietLayer()
             overlay.frame = frame
-            overlay.opacity = Float(wheel.width)
+            overlay.opacity = Float(wheel.width * element.fade)
             for layer in swap.all { overlay.addSublayer(layer) }
             contentLayer.addSublayer(overlay)
             slots[i].overlay = overlay
@@ -1894,7 +1917,7 @@ final class NitroNumberView: UIView {
           for layer in swap.all { layer.isHidden = true }
           swap.hidden = true
         }
-        let opacity = Self.openingOpacity(element.factor)
+        let opacity = element.opacity
         if slot.opacity != opacity {
           slot.layer.opacity = opacity
           slots[i].opacity = opacity
@@ -1970,7 +1993,7 @@ final class NitroNumberView: UIView {
   private func layoutTextSwap(_ swap: TextSwapLayers, element: Element, from: String, to: String, role: GlyphRole, fonts: FontSet) {
     let change = engine.textChange(Int32(element.slot))
     let g = CGFloat(max(0, min(1, change.grow)))
-    let opening = CGFloat(Self.openingOpacity(element.factor))
+    let opening = CGFloat(element.opacity)
     func left(_ text: String) -> CGFloat {
       let width = fonts.width(of: text, role: role)
       switch element.anchor {
@@ -2178,12 +2201,7 @@ final class NitroNumberView: UIView {
   /// reveal's landing pop about the content's centre.
   private func contentPlacement(total: CGFloat, lineHeight: CGFloat) -> (origin: CGPoint, scale: CGFloat) {
     let fit = fontScale
-    let originX: CGFloat
-    switch resolvedAlignment {
-    case .auto, .left: originX = 0
-    case .center: originX = (bounds.width - total * fit) / 2
-    case .right: originX = bounds.width - total * fit
-    }
+    let originX = (bounds.width - total * fit) * resolvedAnchor
     let originY = (bounds.height - lineHeight * fit) / 2
     let pop = CGFloat(engine.revealScale())
     guard pop != 1 else { return (CGPoint(x: originX, y: originY), fit) }
@@ -2220,9 +2238,9 @@ final class NitroNumberView: UIView {
     for element in elements {
       switch element.kind {
       case .wheel(let index):
-        drawWheel(wheels[index], role: element.role, modulus: Int(engine.wheelModulus(Int32(index))), fonts: fonts, x: x, width: element.width, advance: element.fullWidth, ctx: ctx)
+        drawWheel(wheels[index], role: element.role, modulus: Int(engine.wheelModulus(Int32(index))), fonts: fonts, x: x, width: element.width, advance: element.fullWidth, fade: CGFloat(element.fade), ctx: ctx)
       case .glyph(let text, let role):
-        drawGlyph(text, role: role, fonts: fonts, x: x, width: element.width, fullWidth: element.fullWidth, alpha: element.factor, ctx: ctx)
+        drawGlyph(text, role: role, fonts: fonts, x: x, width: element.width, fullWidth: element.fullWidth, opacity: CGFloat(element.opacity), ctx: ctx)
       }
       x += element.advance
     }
@@ -2268,17 +2286,17 @@ final class NitroNumberView: UIView {
     ctx.restoreGState()
   }
 
-  private func drawGlyph(_ text: String, role: GlyphRole, fonts: FontSet, x: CGFloat, width: CGFloat, fullWidth: CGFloat, alpha: Double, ctx: CGContext) {
+  private func drawGlyph(_ text: String, role: GlyphRole, fonts: FontSet, x: CGFloat, width: CGFloat, fullWidth: CGFloat, opacity: CGFloat, ctx: CGContext) {
     guard width > 0 else { return }
     ctx.saveGState()
     // Whole against the text it joins while its cell opens, faded; see `renderLayers`.
     ctx.clip(to: CGRect(x: x + width - fullWidth, y: 0, width: fullWidth, height: fonts.lineHeight))
-    ctx.setAlpha(CGFloat(Self.openingOpacity(alpha)))
-    fonts.image(text, role: role)?.draw(at: CGPoint(x: x + width - fullWidth, y: fonts.top(for: role, text: text, lineTop: 0)))
+    // `UIImage.draw(at:)` draws opaque whatever the context's alpha.
+    fonts.image(text, role: role)?.draw(at: CGPoint(x: x + width - fullWidth, y: fonts.top(for: role, text: text, lineTop: 0)), blendMode: .normal, alpha: opacity)
     ctx.restoreGState()
   }
 
-  private func drawWheel(_ wheel: Engine.Wheel, role: GlyphRole, modulus: Int, fonts: FontSet, x: CGFloat, width: CGFloat, advance: CGFloat, ctx: CGContext) {
+  private func drawWheel(_ wheel: Engine.Wheel, role: GlyphRole, modulus: Int, fonts: FontSet, x: CGFloat, width: CGFloat, advance: CGFloat, fade: CGFloat, ctx: CGContext) {
     guard width > 0 else { return }
     let lineHeight = fonts.lineHeight
     let column = fonts.digitWidth(for: role)
@@ -2288,7 +2306,7 @@ final class NitroNumberView: UIView {
     ctx.saveGState()
     // The roll's window, the whole digit wide (see `renderLayers`).
     ctx.clip(to: CGRect(x: columnLeft, y: 0, width: column, height: lineHeight))
-    ctx.setAlpha(CGFloat(Self.openingOpacity(wheel.width)))
+    let opening = CGFloat(Self.openingOpacity(wheel.width)) * fade
     if wheel.blend < 1 || wheel.focus < 1 || wheel.grow < 1 {
       // The numeric transition under the glint: the pair, without the blur.
       let b = CGFloat(wheel.blend)
@@ -2304,10 +2322,9 @@ final class NitroNumberView: UIView {
       for item in pair where item.glyph >= 0 && item.alpha > 0.002 {
         guard let image = fonts.image(fonts.glyphs[item.glyph % 10], role: role) else { continue }
         ctx.saveGState()
-        ctx.setAlpha(CGFloat(wheel.width) * item.alpha)
         ctx.translateBy(x: cx, y: cy + item.dy)
         ctx.scaleBy(x: item.scale, y: item.scale)
-        image.draw(at: CGPoint(x: -image.size.width / 2, y: -image.size.height / 2))
+        image.draw(at: CGPoint(x: -image.size.width / 2, y: -image.size.height / 2), blendMode: .normal, alpha: CGFloat(wheel.width) * fade * item.alpha)
         ctx.restoreGState()
       }
       ctx.restoreGState()
@@ -2318,10 +2335,10 @@ final class NitroNumberView: UIView {
     let fraction = CGFloat(position - base)
     let index = Int(base)
     if let text = digitText(at: index, in: wheel, modulus: modulus, fonts: fonts), let image = fonts.image(text, role: role) {
-      image.draw(at: CGPoint(x: columnLeft + (column - fonts.width(of: text, role: role)) / 2, y: top - fraction * lineHeight))
+      image.draw(at: CGPoint(x: columnLeft + (column - fonts.width(of: text, role: role)) / 2, y: top - fraction * lineHeight), blendMode: .normal, alpha: opening)
     }
     if fraction > 0.0001, let text = digitText(at: index + 1, in: wheel, modulus: modulus, fonts: fonts), let image = fonts.image(text, role: role) {
-      image.draw(at: CGPoint(x: columnLeft + (column - fonts.width(of: text, role: role)) / 2, y: top + (1 - fraction) * lineHeight))
+      image.draw(at: CGPoint(x: columnLeft + (column - fonts.width(of: text, role: role)) / 2, y: top + (1 - fraction) * lineHeight), blendMode: .normal, alpha: opening)
     }
     ctx.restoreGState()
   }

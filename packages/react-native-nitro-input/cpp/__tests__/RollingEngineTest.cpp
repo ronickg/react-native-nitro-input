@@ -1009,6 +1009,60 @@ static void numericTransitionCarriesASwapAcrossARetarget() {
   CHECK(near(e.wheelAt(1).fromGlyph, -1));
 }
 
+static void hidingClosesTheFigure() {
+  RollingEngine e;
+  e.setFormat(0, 1);
+  e.setTiming(0.5, 0, 0.15, 0, 0);
+  e.setPopOnChange(0.5);
+  // Hidden before a value is on screen: nothing to play.
+  e.setHidden(true, 0);
+  CHECK(near(e.hiddenFactor(), 1) && !e.needsFrames() && !e.isResizing());
+  e.animateTo(1234, 0);
+  CHECK(near(e.hiddenFactor(), 1) && !e.needsFrames());
+  // A change underneath rolls, but neither resizes nor pops.
+  e.animateTo(9, 1);
+  e.tick(1.1);
+  CHECK(e.isRolling() && !e.isResizing());
+  CHECK(near(e.revealScale(), 1));
+  e.tick(10);
+  // Showing plays over the duration and never goes back.
+  e.setHidden(false, 10);
+  CHECK(e.needsFrames() && e.isResizing() && !e.isRolling());
+  double last = e.hiddenFactor();
+  for (int i = 1; i < 10; i++) {
+    e.tick(10 + i * 0.05);
+    CHECK(e.hiddenFactor() < last && e.hiddenFactor() >= 0);
+    last = e.hiddenFactor();
+  }
+  CHECK(!e.tick(10.5));
+  CHECK(near(e.hiddenFactor(), 0) && !e.isResizing());
+  CHECK(near(e.hidingFigureOpacity(), 1) && near(e.hiddenTextOpacity(), 0));
+  // A swapped text's width and hiding keep the columns' curve: here, linear.
+  e.changeText(RollingEngine::PrefixText, 12);
+  e.setHidden(true, 12);
+  e.tick(12.125);
+  CHECK(near(e.textChange(RollingEngine::PrefixText).width, 0.25) && near(e.hiddenFactor(), 0.25));
+  e.setHidden(false, 12.125);
+  e.tick(13);
+  // Turned round half way, it carries on from where it was.
+  e.setHidden(true, 20);
+  e.tick(20.1);
+  const double half = e.hiddenFactor();
+  CHECK(half > 0.1 && half < 0.95);
+  CHECK(e.hidingFigureOpacity() < 1 - half && e.hiddenTextOpacity() < half);
+  e.setHidden(false, 20.1);
+  e.tick(20.1);
+  CHECK(near(e.hiddenFactor(), half));
+  e.tick(20.7);
+  CHECK(near(e.hiddenFactor(), 0));
+  // Reduce Motion snaps; a recycled engine shows its figure.
+  e.setReduceMotion(true);
+  e.setHidden(true, 30);
+  CHECK(near(e.hiddenFactor(), 1) && !e.isResizing());
+  e.reset();
+  CHECK(near(e.hiddenFactor(), 0));
+}
+
 static void textChangesSwapLikeTheDigits() {
   RollingEngine e;
   e.setFormat(2, 1);
@@ -1539,6 +1593,7 @@ int main() {
   numericTransitionGrowsAndShrinksColumns();
   numericTransitionRetargetsFromTheArrivingGlyph();
   numericTransitionCarriesASwapAcrossARetarget();
+  hidingClosesTheFigure();
   textChangesSwapLikeTheDigits();
   numericFormatChangesPlay();
   formatAndTextEdges();

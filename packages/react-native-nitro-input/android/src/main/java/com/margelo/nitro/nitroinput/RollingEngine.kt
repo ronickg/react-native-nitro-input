@@ -44,6 +44,10 @@ class RollingEngine {
   external fun tick(now: Double): Boolean
   external fun needsFrames(): Boolean
   external fun isRolling(): Boolean
+  /** Hides the figure or shows it again; see `RollingEngine::setHidden`. [frameInto] carries how far it is. */
+  external fun setHidden(hidden: Boolean, now: Double)
+  /** Whether the drawn width is still on its way to the settled one. */
+  external fun isResizing(): Boolean
   external fun reset()
   external fun setRevealTiming(durationSeconds: Double, bounce: Double, style: Int, staggerSeconds: Double)
   external fun setRevealGrow(grow: Double)
@@ -58,7 +62,7 @@ class RollingEngine {
   /**
    * Fills [out] with the render state without allocating:
    * `[signFactor, loadingProgress, revealScale, wheelCount, (position, width, linear, blankZero, fromGlyph, toGlyph, blend, fromAbove, flash, flashUp, focus, grow, blurOut, progress, modulus)…]`,
-   * then each text slot's swap and the decimal columns.
+   * then each text slot's swap, the decimal columns and the hiding (factor, the figure's opacity, the hidden text's).
    * Returns the number of doubles written, or -1 if [out] is too small.
    */
   external fun frameInto(out: DoubleArray): Int

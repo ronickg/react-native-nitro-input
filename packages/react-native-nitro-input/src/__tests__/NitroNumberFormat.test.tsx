@@ -1,4 +1,5 @@
 import React from 'react'
+import { Platform } from 'react-native'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { NitroNumber } from '../NitroNumber'
 import type { NumberFormat } from '../NumberFormat'
@@ -108,6 +109,35 @@ describe('NitroNumber with a format', () => {
 
     act(() => renderer.update(<NitroNumber format={format} value={100000n} minorDigits={2} />))
     expect(nativeProps(renderer)).toMatchObject({ value: 1000, fractionDigits: 0 })
+  })
+
+  it('drops the affix compact notation adds while hidden, which tells the size of the amount', () => {
+    const format = {
+      resolvedOptions: () => ({ maximumFractionDigits: 1, minimumIntegerDigits: 1, signDisplay: 'auto', notation: 'compact' }),
+      layout: () => USD_LAYOUT,
+      figure: jest.fn(() => ({ value: 1.2, fractionDigits: 1, prefix: '$', suffix: 'M' })),
+    } as unknown as FakeFormat
+    const renderer = render(<NitroNumber format={format} value={1234567} />)
+    expect(nativeProps(renderer)).toMatchObject({ prefix: '$', suffix: 'M', hidden: false })
+    act(() => renderer.update(<NitroNumber format={format} value={1234567} hidden />))
+    expect(nativeProps(renderer)).toMatchObject({ prefix: '$', suffix: '', hidden: true })
+    // One the app set itself is not the format's to drop.
+    act(() => renderer.update(<NitroNumber format={format} value={1234567} suffix=" USD" hidden />))
+    expect(nativeProps(renderer).suffix).toBe(' USD')
+    // Unless everything is to go, the currency with it.
+    act(() => renderer.update(<NitroNumber format={format} value={1234567} suffix=" USD" hidden="all" />))
+    expect(nativeProps(renderer)).toMatchObject({ prefix: '', suffix: '', hidden: true })
+  })
+
+  it('takes back a label of the app that is removed, which Android would go on reading', () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'android')
+    const renderer = render(<NitroNumber value={4784} />)
+    expect(nativeProps(renderer).accessibilityLabel).toBeUndefined()
+    act(() => renderer.update(<NitroNumber value={4784} accessibilityLabel="4784 dollars" />))
+    expect(nativeProps(renderer).accessibilityLabel).toBe('4784 dollars')
+    act(() => renderer.update(<NitroNumber value={4784} hidden />))
+    expect(nativeProps(renderer).accessibilityLabel).toBe('')
+    platform.restore()
   })
 
   it('lets fractionDigits hold every value to one count', () => {

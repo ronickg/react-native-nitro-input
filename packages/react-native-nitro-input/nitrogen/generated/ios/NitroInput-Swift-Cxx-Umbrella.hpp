@@ -14,6 +14,8 @@ namespace margelo::nitro::nitroinput { class HybridNitroInputMeasureSpec; }
 namespace margelo::nitro::nitroinput { class HybridNitroInputViewSpec; }
 // Forward declaration of `HybridNitroNumberFormatPlatformSpec` to properly resolve imports.
 namespace margelo::nitro::nitroinput { class HybridNitroNumberFormatPlatformSpec; }
+// Forward declaration of `HybridNitroNumberMeasureSpec` to properly resolve imports.
+namespace margelo::nitro::nitroinput { class HybridNitroNumberMeasureSpec; }
 // Forward declaration of `HybridNitroNumberViewSpec` to properly resolve imports.
 namespace margelo::nitro::nitroinput { class HybridNitroNumberViewSpec; }
 // Forward declaration of `HybridNitroPlatformNumberFormatterSpec` to properly resolve imports.
@@ -74,6 +76,10 @@ namespace margelo::nitro::nitroinput { enum class NitroNumberRevealStyle; }
 namespace margelo::nitro::nitroinput { enum class NitroNumberShimmerDirection; }
 // Forward declaration of `NitroNumberSignDisplay` to properly resolve imports.
 namespace margelo::nitro::nitroinput { enum class NitroNumberSignDisplay; }
+// Forward declaration of `NitroNumberSize` to properly resolve imports.
+namespace margelo::nitro::nitroinput { struct NitroNumberSize; }
+// Forward declaration of `NitroNumberSizing` to properly resolve imports.
+namespace margelo::nitro::nitroinput { struct NitroNumberSizing; }
 // Forward declaration of `NitroNumberTextAlign` to properly resolve imports.
 namespace margelo::nitro::nitroinput { enum class NitroNumberTextAlign; }
 // Forward declaration of `NitroNumberTransition` to properly resolve imports.
@@ -103,6 +109,7 @@ namespace margelo::nitro::nitroinput { enum class NumberFormatUnitDisplay; }
 #include "HybridNitroInputMeasureSpec.hpp"
 #include "HybridNitroInputViewSpec.hpp"
 #include "HybridNitroNumberFormatPlatformSpec.hpp"
+#include "HybridNitroNumberMeasureSpec.hpp"
 #include "HybridNitroNumberViewSpec.hpp"
 #include "HybridNitroPlatformNumberFormatterSpec.hpp"
 #include "HybridNitroTextMeasureSpec.hpp"
@@ -133,6 +140,8 @@ namespace margelo::nitro::nitroinput { enum class NumberFormatUnitDisplay; }
 #include "NitroNumberRevealStyle.hpp"
 #include "NitroNumberShimmerDirection.hpp"
 #include "NitroNumberSignDisplay.hpp"
+#include "NitroNumberSize.hpp"
+#include "NitroNumberSizing.hpp"
 #include "NitroNumberTextAlign.hpp"
 #include "NitroNumberTransition.hpp"
 #include "NumberFormatCompactDisplay.hpp"
@@ -169,6 +178,8 @@ namespace NitroInput { class HybridNitroInputMeasureSpec_cxx; }
 namespace NitroInput { class HybridNitroInputViewSpec_cxx; }
 // Forward declaration of `HybridNitroNumberFormatPlatformSpec_cxx` to properly resolve imports.
 namespace NitroInput { class HybridNitroNumberFormatPlatformSpec_cxx; }
+// Forward declaration of `HybridNitroNumberMeasureSpec_cxx` to properly resolve imports.
+namespace NitroInput { class HybridNitroNumberMeasureSpec_cxx; }
 // Forward declaration of `HybridNitroNumberViewSpec_cxx` to properly resolve imports.
 namespace NitroInput { class HybridNitroNumberViewSpec_cxx; }
 // Forward declaration of `HybridNitroPlatformNumberFormatterSpec_cxx` to properly resolve imports.

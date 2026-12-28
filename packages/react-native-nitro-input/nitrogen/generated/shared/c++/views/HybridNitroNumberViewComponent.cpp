@@ -46,6 +46,7 @@ namespace margelo::nitro::nitroinput::views {
     revealMilestones(nitro::ReactProp<std::optional<std::vector<double>>>::fromRawValue("NitroNumberView", "revealMilestones", rawProps, sourceProps.revealMilestones)),
     revealMilestoneHold(nitro::ReactProp<std::optional<double>>::fromRawValue("NitroNumberView", "revealMilestoneHold", rawProps, sourceProps.revealMilestoneHold)),
     loading(nitro::ReactProp<std::optional<bool>>::fromRawValue("NitroNumberView", "loading", rawProps, sourceProps.loading)),
+    hidden(nitro::ReactProp<std::optional<bool>>::fromRawValue("NitroNumberView", "hidden", rawProps, sourceProps.hidden)),
     shimmerColor(nitro::ReactProp<std::optional<double>>::fromRawValue("NitroNumberView", "shimmerColor", rawProps, sourceProps.shimmerColor)),
     shimmerDuration(nitro::ReactProp<std::optional<double>>::fromRawValue("NitroNumberView", "shimmerDuration", rawProps, sourceProps.shimmerDuration)),
     shimmerAngle(nitro::ReactProp<std::optional<double>>::fromRawValue("NitroNumberView", "shimmerAngle", rawProps, sourceProps.shimmerAngle)),
@@ -122,6 +123,7 @@ namespace margelo::nitro::nitroinput::views {
       case hashString("revealMilestones"): return true;
       case hashString("revealMilestoneHold"): return true;
       case hashString("loading"): return true;
+      case hashString("hidden"): return true;
       case hashString("shimmerColor"): return true;
       case hashString("shimmerDuration"): return true;
       case hashString("shimmerAngle"): return true;
