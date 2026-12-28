@@ -201,17 +201,23 @@ describe('NitroNumber first layout', () => {
 
   it('follows a value driven through the handle, whatever the props say', async () => {
     const { state, Box } = boxed()
+    const dotted = boxed()
     const ref = createRef<NitroNumberHandle>()
-    let setSeparator!: (separator: string) => void
+    let setProps!: (props: NitroNumberProps) => void
     function Driven() {
-      const [separator, set] = useState(',')
-      setSeparator = set
-      return <NitroNumber ref={ref} value={7} groupingSeparator={separator} duration={100} />
+      const [props, set] = useState<NitroNumberProps>({ value: 7, groupingSeparator: ',' })
+      setProps = set
+      return <NitroNumber ref={ref} duration={100} {...props} />
     }
     await render(
-      <Box>
-        <Driven />
-      </Box>
+      <View>
+        <Box>
+          <Driven />
+        </Box>
+        <dotted.Box>
+          <NitroNumber value={1234567} groupingSeparator="." />
+        </dotted.Box>
+      </View>
     )
     await waitFor(() => expect(state.mounted).not.toBeNull())
     const one = rectOf(state.view!).width
@@ -219,10 +225,14 @@ describe('NitroNumber first layout', () => {
     await waitFor(() => expect(rectOf(state.view!).width).toBeGreaterThan(one * 3))
     await sleep(SETTLE_MS)
     const seven = rectOf(state.view!).width
-    // As wide as before, so the view has nothing to report.
-    setSeparator('.')
+    // The sign does not show: as wide as before, so the view has nothing to report.
+    setProps({ value: 7, groupingSeparator: ',', plusSign: '▲ ' })
     await sleep(SETTLE_MS)
-    expect(rectOf(state.view!).width).toBeCloseTo(seven, 0)
+    expect(rectOf(state.view!).width).toBe(seven)
+    // Roboto draws a dot wider than a comma, San Francisco does not.
+    setProps({ value: 7, groupingSeparator: '.', plusSign: '▲ ' })
+    await sleep(SETTLE_MS)
+    expect(rectOf(state.view!).width).toBeCloseTo(rectOf(dotted.state.view!).width, 0)
   })
 
   it('is the same for every hidden amount, and the amount\'s own again once shown', async () => {
