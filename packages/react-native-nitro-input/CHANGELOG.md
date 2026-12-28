@@ -30,6 +30,9 @@
   many, so neither the amount's length nor a change of it shows, and
   VoiceOver and TalkBack read the dots instead of the amount. `hidden="all"`
   hides the currency too (`••••`). Toggling it fades between the two.
+- **Android: TalkBack lets go of a removed `accessibilityLabel`** on a
+  `NitroNumber`. React Native never clears one, so a label with the amount in
+  it was still read after the number was hidden.
 
 ## 0.4.6
 

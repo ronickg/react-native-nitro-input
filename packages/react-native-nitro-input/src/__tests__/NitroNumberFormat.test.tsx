@@ -1,4 +1,5 @@
 import React from 'react'
+import { Platform } from 'react-native'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { NitroNumber } from '../NitroNumber'
 import type { NumberFormat } from '../NumberFormat'
@@ -126,6 +127,17 @@ describe('NitroNumber with a format', () => {
     // Unless everything is to go, the currency with it.
     act(() => renderer.update(<NitroNumber format={format} value={1234567} suffix=" USD" hidden="all" />))
     expect(nativeProps(renderer)).toMatchObject({ prefix: '', suffix: '', hidden: true })
+  })
+
+  it('takes back a label of the app that is removed, which Android would go on reading', () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'android')
+    const renderer = render(<NitroNumber value={4784} />)
+    expect(nativeProps(renderer).accessibilityLabel).toBeUndefined()
+    act(() => renderer.update(<NitroNumber value={4784} accessibilityLabel="4784 dollars" />))
+    expect(nativeProps(renderer).accessibilityLabel).toBe('4784 dollars')
+    act(() => renderer.update(<NitroNumber value={4784} hidden />))
+    expect(nativeProps(renderer).accessibilityLabel).toBe('')
+    platform.restore()
   })
 
   it('lets fractionDigits hold every value to one count', () => {

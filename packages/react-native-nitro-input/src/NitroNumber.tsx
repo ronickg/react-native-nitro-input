@@ -11,6 +11,7 @@ import {
   type ColorValue,
   type TextStyle,
   type ViewProps,
+  Platform,
 } from 'react-native'
 import {
   callback,
@@ -635,12 +636,19 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
       onAnimationStart,
       onAnimationEnd,
       onNativeRef,
+      accessibilityLabel,
       style,
       ...viewProps
     },
     ref
   ) {
     const nativeRef = useRef<NitroNumberRef | null>(null)
+    // React Native on Android never clears a label that is taken away, and
+    // TalkBack went on reading it: one with the amount in it, over a number
+    // since hidden. An empty one gives the number its own words back.
+    const labelledRef = useRef(false)
+    if (accessibilityLabel) labelledRef.current = true
+    const spokenLabel = accessibilityLabel ?? (Platform.OS === 'android' && labelledRef.current ? '' : undefined)
     // Whether a compact format is rolling (its figure is not the value); set below.
     const compactRef = useRef(false)
     const latestOnNativeRef = useRef(onNativeRef)
@@ -856,6 +864,7 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
     return (
       <NativeNitroNumberView
         {...viewProps}
+        accessibilityLabel={spokenLabel}
         style={[autoSize, style]}
         hybridRef={hybridRef}
         {...sizing}
