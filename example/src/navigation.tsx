@@ -16,6 +16,7 @@ import { RecycleCheckScreen } from './screens/RecycleCheckScreen'
 import { NumberStressScreen, type NumberStressMode } from './screens/NumberStressScreen'
 import { MoneyFormatScreen } from './screens/MoneyFormatScreen'
 import { SavingsDialScreen } from './screens/SavingsDialScreen'
+import { HomeBalanceScreen } from './screens/HomeBalanceScreen'
 import { UnoAmountPickerScreen, UnoMaskedInputsScreen } from './screens/UnoScreens'
 import { PagerFieldsScreen } from './screens/PagerFieldsScreen'
 import {
@@ -48,6 +49,7 @@ export type RootStackParamList = {
   NumberStress: { mode?: NumberStressMode } | undefined
   MoneyFormat: undefined
   SavingsDial: undefined
+  HomeBalance: { hidden?: boolean; autorun?: boolean } | undefined
   UnoAmountPicker: undefined
   UnoMaskedInputs: undefined
   PagerFields: { impl?: 'ours' | 'rn' } | undefined
@@ -171,6 +173,7 @@ function HomeScreen() {
         <Row><Btn testID="home-money-format" tone="primary" title="Money: bigint, stripIfInteger, halfEven" onPress={() => nav.navigate('MoneyFormat')} /></Row>
         <Row><Btn testID="home-recycle" title="Recycle check (400-row lists)" onPress={() => nav.navigate('RecycleCheck')} /></Row>
         <Row><Btn testID="home-number-stress" title="Memory stress (churn, many typographies)" onPress={() => nav.navigate('NumberStress')} /></Row>
+        <Row><Btn testID="home-balance" tone="primary" title="Home balance: hide, switch currency" onPress={() => nav.navigate('HomeBalance')} /></Row>
         <Row><Btn testID="home-savings-dial" tone="primary" title="Savings dial (Uno), to zero" onPress={() => nav.navigate('SavingsDial')} /></Row>
         <Row><Btn testID="home-uno-amount" tone="primary" title="Uno: amount picker, custom amount" onPress={() => nav.navigate('UnoAmountPicker')} /></Row>
         <Row><Btn testID="home-uno-masks" tone="primary" title="Uno: masked inputs" onPress={() => nav.navigate('UnoMaskedInputs')} /></Row>
@@ -207,6 +210,7 @@ export function RootNavigator() {
         <Stack.Screen name="Rtl" component={RtlScreen} options={{ title: 'Right-to-left' }} />
         <Stack.Screen name="MoneyFormat" component={MoneyFormatScreen} options={{ title: 'Money format' }} />
         <Stack.Screen name="SavingsDial" component={SavingsDialScreen} options={{ title: 'Savings dial', gestureEnabled: false }} />
+        <Stack.Screen name="HomeBalance" component={HomeBalanceScreen} options={{ title: 'Home balance' }} />
         <Stack.Screen name="UnoAmountPicker" component={UnoAmountPickerScreen} options={{ title: 'Pay credit' }} />
         <Stack.Screen name="UnoMaskedInputs" component={UnoMaskedInputsScreen} options={{ title: 'Masked inputs' }} />
         <Stack.Screen name="PagerFields" component={PagerFieldsScreen} options={{ title: 'Fields in a pager' }} />
