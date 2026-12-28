@@ -345,45 +345,24 @@ final class HybridNitroNumberView: HybridNitroNumberViewSpec, RecyclableView {
     guard configDirty else { return }
     configDirty = false
 
-    var format = NitroNumberView.Format()
-    format.fractionDigits = Self.clampInt(fractionDigits, 0, 9, fallback: 0)
-    format.minimumIntegerDigits = Self.clampInt(minimumIntegerDigits, 1, 15, fallback: 1)
-    format.groupingSeparator = groupingSeparator ?? ""
-    format.decimalSeparator = decimalSeparator ?? "."
-    format.prefix = prefix ?? ""
-    format.suffix = suffix ?? ""
-    format.signDisplay = Self.mapSignDisplay(signDisplay)
-    format.plusSign = (plusSign?.isEmpty ?? true) ? "+" : plusSign!
-    format.minusSign = (minusSign?.isEmpty ?? true) ? "-" : minusSign!
-    format.groupingSizes = (groupingSizes ?? []).map { $0.isFinite ? max(0, Int($0.rounded())) : 0 }
+    // The sizing half of the mapping is shared with HybridNitroNumberMeasure,
+    // which sizes the number before this view exists (NumberSizing.swift).
+    var format = NumberMapping.format(self)
     format.digitMax = (digitMax ?? []).map { $0.isFinite ? Int($0.rounded()) : 9 }
 
-    var typography = NitroNumberView.Typography()
-    typography.fontSize = CGFloat(textSize ?? 32)
-    typography.prefixFontSize = prefixFontSize.map { CGFloat($0) }
-    typography.suffixFontSize = suffixFontSize.map { CGFloat($0) }
-    typography.fontWeight = CGFloat(textWeight ?? 400)
-    typography.fontFamily = textFamily
+    var typography = NumberMapping.sizingTypography(self)
     typography.color = textColor.map(Self.color(fromARGB:)) ?? .label
     let sharedAlign = Self.mapAffixAlign(affixAlign)
     typography.prefixAlign = prefixAlign.map { Self.mapAffixAlign($0) } ?? sharedAlign
     typography.suffixAlign = suffixAlign.map { Self.mapAffixAlign($0) } ?? sharedAlign
-    typography.letterSpacing = CGFloat((textLetterSpacing ?? 0).isFinite ? textLetterSpacing ?? 0 : 0)
-    typography.prefixSpacing = prefixSpacing.flatMap { $0.isFinite ? CGFloat($0) : nil }
-    typography.suffixSpacing = suffixSpacing.flatMap { $0.isFinite ? CGFloat($0) : nil }
     typography.prefixOffset = CGFloat((prefixOffset ?? 0).isFinite ? prefixOffset ?? 0 : 0)
     typography.suffixOffset = CGFloat((suffixOffset ?? 0).isFinite ? suffixOffset ?? 0 : 0)
-    typography.tabularNums = tabularNums ?? true
     typography.prefixColor = prefixColor.flatMap(Self.optionalColor(fromARGB:))
     typography.suffixColor = suffixColor.flatMap(Self.optionalColor(fromARGB:))
     typography.fractionColor = fractionColor.flatMap(Self.optionalColor(fromARGB:))
-    typography.fractionFontSize = fractionFontSize.flatMap { $0.isFinite && $0 > 0 ? CGFloat($0) : nil }
     typography.fractionAlign = Self.mapAffixAlign(fractionAlign)
-    typography.digitGlyphs = digitGlyphs ?? []
     typography.adjustsFontSizeToFit = adjustsFontSizeToFit ?? false
     typography.minimumFontScale = CGFloat(min(1, max(0.05, minimumFontScale ?? 0.5)))
-    typography.allowFontScaling = allowFontScaling ?? false
-    typography.maxFontSizeMultiplier = CGFloat(max(0, maxFontSizeMultiplier ?? 0))
 
     var timing = NitroNumberView.Timing()
     timing.transition = Self.mapTransition(transition)
@@ -448,11 +427,6 @@ final class HybridNitroNumberView: HybridNitroNumberViewSpec, RecyclableView {
     }
   }
 
-  private static func clampInt(_ value: Double?, _ lower: Int, _ upper: Int, fallback: Int) -> Int {
-    guard let value, value.isFinite else { return fallback }
-    return min(upper, max(lower, Int(value.rounded())))
-  }
-
   private static func color(fromARGB value: Double) -> UIColor {
     guard value.isFinite else { return .label }
     let bits = UInt32(truncatingIfNeeded: Int64(value))
@@ -499,19 +473,6 @@ final class HybridNitroNumberView: HybridNitroNumberViewSpec, RecyclableView {
     case .down: return .down
     case .shortest: return .shortest
     default: return .auto
-    }
-  }
-
-  /// `Engine.setSignDisplay`'s modes.
-  private static func mapSignDisplay(_ mode: NitroNumberSignDisplay?) -> Int32 {
-    guard let mode else { return 0 }
-    switch mode {
-    case .auto: return 0
-    case .always: return 1
-    case .exceptzero: return 2
-    case .negative: return 3
-    case .never: return 4
-    default: return 0
     }
   }
 

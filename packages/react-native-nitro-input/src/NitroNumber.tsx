@@ -15,6 +15,7 @@ import {
 import {
   callback,
   getHostComponent,
+  NitroModules,
   type HybridRef,
 } from 'react-native-nitro-modules'
 import NitroNumberViewConfig from '../nitrogen/generated/shared/json/NitroNumberViewConfig.json'
@@ -30,6 +31,7 @@ import type {
   NitroNumberSignDisplay,
   NitroNumberTextAlign,
 } from './specs/NitroNumber.nitro'
+import type { NitroNumberMeasure, NitroNumberSizing } from './specs/NitroNumberMeasure.nitro'
 import { toNumericWeight, toProcessedColor } from './styleHelpers'
 import { figureOf, formatProps, toNumber, withMinorDigits } from './formatProps'
 import type { NumberFormat } from './NumberFormat'
@@ -376,11 +378,34 @@ interface Size {
 const EMPTY: number[] = []
 const EMPTY_STRINGS: string[] = []
 
+// One per app, made on first use. `null` when the native side has none (an
+// app built against an older version, or a test without native modules): the
+// number then takes its size from the view's first report, as it used to.
+let measurer: NitroNumberMeasure | null | undefined
+function measureSizing(sizing: NitroNumberSizing): Size | null {
+  if (measurer === undefined) {
+    try {
+      const made = NitroModules.createHybridObject<NitroNumberMeasure>('NitroNumberMeasure')
+      measurer = typeof made?.measure === 'function' ? made : null
+    } catch {
+      measurer = null
+    }
+  }
+  if (measurer === null) return null
+  try {
+    return measurer.measure(sizing)
+  } catch {
+    return null
+  }
+}
+
 /** What the native callbacks reach: one NitroNumber's refs and state setter. */
 interface NumberSelf {
   nativeRef: React.MutableRefObject<NitroNumberRef | null>
   latestOnNativeRef: React.MutableRefObject<((native: NitroNumberRef) => void) | undefined>
   setSize: React.Dispatch<React.SetStateAction<Size | null>>
+  measuredRef: React.MutableRefObject<Size | null>
+  reportedRef: React.MutableRefObject<boolean>
   latestOnRevealEnd: React.MutableRefObject<(() => void) | undefined>
   latestOnRevealMilestone: React.MutableRefObject<((index: number, milestone: number) => void) | undefined>
   latestOnAnimationStart: React.MutableRefObject<(() => void) | undefined>
@@ -448,9 +473,13 @@ function attachNative(self: NumberSelf, instance: NitroNumberRef) {
 }
 
 function applySize(self: NumberSelf, width: number, height: number) {
-  self.setSize((previous) =>
-    previous !== null && previous.width === width && previous.height === height ? previous : { width, height }
-  )
+  self.reportedRef.current = true
+  self.setSize((previous) => {
+    // Until the first report the number shows the measured size; a report that
+    // matches it leaves `size` as it is, and costs no commit.
+    const shown = previous ?? self.measuredRef.current
+    return shown !== null && shown.width === width && shown.height === height ? previous : { width, height }
+  })
 }
 
 function fireRevealEnd(self: NumberSelf) {
@@ -588,6 +617,10 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
     latestOnAnimationEnd.current = onAnimationEnd
 
     const [size, setSize] = useState<Size | null>(null)
+    // The size measured before the view existed (see `measureSizing`), and
+    // whether the view has reported its own since.
+    const measuredRef = useRef<Size | null>(null)
+    const reportedRef = useRef(false)
 
     // The native callbacks: wrapped with `callback()` and referentially stable
     // (a new wrapper re-sets the prop every render), and built in module scope
@@ -597,6 +630,8 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
         nativeRef,
         latestOnNativeRef,
         setSize,
+        measuredRef,
+        reportedRef,
         latestOnRevealEnd,
         latestOnRevealMilestone,
         latestOnAnimationStart,
@@ -701,14 +736,6 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
     const stableGroups = useMemo(() => groups, [groupsKey]) // eslint-disable-line react-hooks/exhaustive-deps
     const still = animated === false
 
-    const autoSize = useMemo(
-      () =>
-        size !== null
-          ? { width: size.width, height: size.height }
-          : { height: (fontSize ?? 32) * 1.25 },
-      [size, fontSize]
-    )
-
     // The layout direction, resolved the way React Native resolves it for its
     // own views: the view's `style.direction` if it says, else the app's. Fabric
     // does not hand a Hybrid View its resolved direction, so native is told.
@@ -718,18 +745,48 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
     )
     const rightToLeft = layoutDirection === 'rtl' || (layoutDirection !== 'ltr' && I18nManager.isRTL)
 
+    // The props the size follows: the native view's and the measure's alike.
+    const sizing: NitroNumberSizing = {
+      value: shownValue,
+      fractionDigits: fractionDigits ?? figure?.fractionDigits ?? 0,
+      minimumIntegerDigits: minimumIntegerDigits ?? derived?.minimumIntegerDigits ?? 1,
+      groupingSeparator: groupingSeparator ?? derived?.groupingSeparator ?? '',
+      decimalSeparator: decimalSeparator ?? derived?.decimalSeparator ?? '.',
+      prefix: prefix ?? compact?.prefix ?? derived?.prefix ?? '',
+      suffix: suffix ?? compact?.suffix ?? derived?.suffix ?? '',
+      signDisplay: signDisplay ?? derived?.signDisplay ?? 'auto',
+      plusSign: plusSign ?? derived?.plusSign ?? '+',
+      minusSign: minusSign ?? derived?.minusSign ?? '-',
+      digitGlyphs: stableGlyphs,
+      groupingSizes: stableGroups,
+      textSize: resolvedFontSize,
+      prefixFontSize: prefixFontSize ?? resolvedFontSize,
+      suffixFontSize: suffixFontSize ?? resolvedFontSize,
+      fractionFontSize: fractionFontSize ?? Infinity,
+      textWeight: numericWeight,
+      textFamily: fontFamily ?? '',
+      textLetterSpacing: letterSpacing ?? 0,
+      prefixSpacing: prefixSpacing ?? Infinity,
+      suffixSpacing: suffixSpacing ?? Infinity,
+      tabularNums: tabularNums ?? true,
+      allowFontScaling: allowFontScaling ?? false,
+      maxFontSizeMultiplier: maxFontSizeMultiplier ?? 0,
+      rightToLeft,
+    }
+    // The view is laid out at its real size in the commit that mounts it, as a
+    // `Text` is; once it has reported a size of its own, that is the one to follow.
+    if (!reportedRef.current) measuredRef.current = measureSizing(sizing)
+    const shownSize = size ?? measuredRef.current
+    const autoSize = shownSize
+      ? { width: shownSize.width, height: shownSize.height }
+      : { height: resolvedFontSize * 1.25 }
+
     return (
       <NativeNitroNumberView
         {...viewProps}
         style={[autoSize, style]}
         hybridRef={hybridRef}
-        value={shownValue}
-        fractionDigits={fractionDigits ?? figure?.fractionDigits ?? 0}
-        minimumIntegerDigits={minimumIntegerDigits ?? derived?.minimumIntegerDigits ?? 1}
-        groupingSeparator={groupingSeparator ?? derived?.groupingSeparator ?? ''}
-        decimalSeparator={decimalSeparator ?? derived?.decimalSeparator ?? '.'}
-        prefix={prefix ?? compact?.prefix ?? derived?.prefix ?? ''}
-        suffix={suffix ?? compact?.suffix ?? derived?.suffix ?? ''}
+        {...sizing}
         transition={transition ?? 'roll'}
         flashUpColor={processedFlashUp}
         flashDownColor={processedFlashDown}
@@ -760,40 +817,22 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
         shimmerBaseColor={processedShimmerBase}
         shimmerDirection={shimmerDirection ?? 'auto'}
         shimmerDelay={shimmerDelay ?? 0}
-        textSize={resolvedFontSize}
-        prefixFontSize={prefixFontSize ?? resolvedFontSize}
-        suffixFontSize={suffixFontSize ?? resolvedFontSize}
         affixAlign={resolvedAffixAlign}
         prefixAlign={prefixAlign ?? resolvedAffixAlign}
         suffixAlign={suffixAlign ?? resolvedAffixAlign}
-        textLetterSpacing={letterSpacing ?? 0}
-        prefixSpacing={prefixSpacing ?? Infinity}
-        suffixSpacing={suffixSpacing ?? Infinity}
         prefixOffset={prefixOffset ?? 0}
         suffixOffset={suffixOffset ?? 0}
-        tabularNums={tabularNums ?? true}
-        signDisplay={signDisplay ?? derived?.signDisplay ?? 'auto'}
-        plusSign={plusSign ?? derived?.plusSign ?? '+'}
-        minusSign={minusSign ?? derived?.minusSign ?? '-'}
-        digitGlyphs={stableGlyphs}
-        groupingSizes={stableGroups}
         digitMax={digitMax}
         continuous={continuous ?? false}
         prefixColor={processedPrefixColor}
         suffixColor={processedSuffixColor}
         fractionColor={processedFractionColor}
-        fractionFontSize={fractionFontSize ?? Infinity}
         fractionAlign={fractionAlign ?? 'baseline'}
         respectReduceMotion={respectReduceMotion ?? true}
         adjustsFontSizeToFit={adjustsFontSizeToFit ?? false}
         minimumFontScale={minimumFontScale ?? 0.5}
-        allowFontScaling={allowFontScaling ?? false}
-        maxFontSizeMultiplier={maxFontSizeMultiplier ?? 0}
-        textWeight={numericWeight}
-        textFamily={fontFamily ?? ''}
         textColor={processedColor}
         textAlignment={textAlign ?? 'auto'}
-        rightToLeft={rightToLeft}
         onSizeChange={onSizeChange}
       />
     )

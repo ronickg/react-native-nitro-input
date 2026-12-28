@@ -18,6 +18,7 @@
 #include "HybridNitroTextViewSpecSwift.hpp"
 #include "HybridNitroTextMeasureSpecSwift.hpp"
 #include "HybridNitroInputMeasureSpecSwift.hpp"
+#include "HybridNitroNumberMeasureSpecSwift.hpp"
 
 @interface NitroInputAutolinking : NSObject
 @end
@@ -85,6 +86,13 @@
     "NitroInputMeasure",
     []() -> std::shared_ptr<HybridObject> {
       std::shared_ptr<HybridNitroInputMeasureSpec> hybridObject = NitroInput::NitroInputAutolinking::createNitroInputMeasure();
+      return hybridObject;
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "NitroNumberMeasure",
+    []() -> std::shared_ptr<HybridObject> {
+      std::shared_ptr<HybridNitroNumberMeasureSpec> hybridObject = NitroInput::NitroInputAutolinking::createNitroNumberMeasure();
       return hybridObject;
     }
   );

@@ -1022,13 +1022,16 @@ render correctly, but they are laid out character by character.
 - `jumpTo` / `animateTo` coalesce: only the newest value per main-thread turn
   is applied, so pushing a value every frame into many views never builds a
   backlog of main-thread dispatches.
+- A number is measured while it renders, before its view exists, so its first
+  frame is laid out at its real size, as a `Text`'s is.
 - The only JS round trip is auto-sizing: when the digit count changes the view
   reports its new intrinsic size and React applies it. Give the view a fixed
   `width` (recommended for amounts anyway) and nothing depends on JS at all;
   in auto-size mode the view is not clipped, so a late size update never cuts
   a digit off. A size that grows is reported at once; a size that shrinks is
   reported when the roll has finished, so the box never squeezes digits that
-  are still on their way out.
+  are still on their way out (the first time, the box gives
+  up 2 points at once: the edge that stays put is the one the digits close to).
 
 ## How NitroNumber works
 

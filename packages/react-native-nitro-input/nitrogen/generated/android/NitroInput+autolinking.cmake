@@ -39,6 +39,7 @@ target_sources(
   ../nitrogen/generated/shared/c++/HybridNitroInputWorkletsSpec.cpp
   ../nitrogen/generated/shared/c++/HybridNitroNumberViewSpec.cpp
   ../nitrogen/generated/shared/c++/views/HybridNitroNumberViewComponent.cpp
+  ../nitrogen/generated/shared/c++/HybridNitroNumberMeasureSpec.cpp
   ../nitrogen/generated/shared/c++/HybridNitroTextMeasureSpec.cpp
   ../nitrogen/generated/shared/c++/HybridNitroTextViewSpec.cpp
   ../nitrogen/generated/shared/c++/views/HybridNitroTextViewComponent.cpp
@@ -52,6 +53,7 @@ target_sources(
   ../nitrogen/generated/android/c++/JHybridNitroInputMeasureSpec.cpp
   ../nitrogen/generated/android/c++/JHybridNitroNumberViewSpec.cpp
   ../nitrogen/generated/android/c++/views/JHybridNitroNumberViewStateUpdater.cpp
+  ../nitrogen/generated/android/c++/JHybridNitroNumberMeasureSpec.cpp
   ../nitrogen/generated/android/c++/JHybridNitroTextMeasureSpec.cpp
   ../nitrogen/generated/android/c++/JHybridNitroTextViewSpec.cpp
   ../nitrogen/generated/android/c++/views/JHybridNitroTextViewStateUpdater.cpp

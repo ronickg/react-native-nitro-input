@@ -27,6 +27,7 @@
 #include "JHybridNitroNumberViewSpec.hpp"
 #include "JFunc_void.hpp"
 #include "views/JHybridNitroNumberViewStateUpdater.hpp"
+#include "JHybridNitroNumberMeasureSpec.hpp"
 #include "JHybridNitroTextMeasureSpec.hpp"
 #include "JHybridNitroTextViewSpec.hpp"
 #include "views/JHybridNitroTextViewStateUpdater.hpp"
@@ -92,6 +93,14 @@ struct JHybridNitroInputMeasureSpecImpl: public jni::JavaClass<JHybridNitroInput
     return javaPart->getJHybridNitroInputMeasureSpec();
   }
 };
+struct JHybridNitroNumberMeasureSpecImpl: public jni::JavaClass<JHybridNitroNumberMeasureSpecImpl, JHybridNitroNumberMeasureSpec::JavaPart> {
+  static constexpr auto kJavaDescriptor = "Lcom/margelo/nitro/nitroinput/HybridNitroNumberMeasure;";
+  static std::shared_ptr<JHybridNitroNumberMeasureSpec> create() {
+    static const auto constructorFn = javaClassStatic()->getConstructor<JHybridNitroNumberMeasureSpecImpl::javaobject()>();
+    jni::local_ref<JHybridNitroNumberMeasureSpec::JavaPart> javaPart = javaClassStatic()->newObject(constructorFn);
+    return javaPart->getJHybridNitroNumberMeasureSpec();
+  }
+};
 
 void registerAllNatives() {
   using namespace margelo::nitro;
@@ -110,6 +119,7 @@ void registerAllNatives() {
   margelo::nitro::nitroinput::JHybridNitroNumberViewSpec::CxxPart::registerNatives();
   margelo::nitro::nitroinput::JFunc_void_cxx::registerNatives();
   margelo::nitro::nitroinput::views::JHybridNitroNumberViewStateUpdater::registerNatives();
+  margelo::nitro::nitroinput::JHybridNitroNumberMeasureSpec::CxxPart::registerNatives();
   margelo::nitro::nitroinput::JHybridNitroTextMeasureSpec::CxxPart::registerNatives();
   margelo::nitro::nitroinput::JHybridNitroTextViewSpec::CxxPart::registerNatives();
   margelo::nitro::nitroinput::views::JHybridNitroTextViewStateUpdater::registerNatives();
@@ -169,6 +179,12 @@ void registerAllNatives() {
     "NitroInputMeasure",
     []() -> std::shared_ptr<HybridObject> {
       return JHybridNitroInputMeasureSpecImpl::create();
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "NitroNumberMeasure",
+    []() -> std::shared_ptr<HybridObject> {
+      return JHybridNitroNumberMeasureSpecImpl::create();
     }
   );
 }

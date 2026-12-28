@@ -17,7 +17,6 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -28,7 +27,6 @@ import android.util.TypedValue
 import android.view.Choreographer
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
-import com.facebook.react.common.assets.ReactFontManager
 import java.util.concurrent.atomic.AtomicReferenceArray
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -51,6 +49,10 @@ private const val NUMERIC_OFFSET = 0.34f
 private const val NUMERIC_SCALE = 0.4f
 /** The blur radius at full blur, in line heights: SwiftUI's own. */
 private const val NUMERIC_BLUR = 0.08f
+
+/** What `probeAnchor` takes off the box, in dp: half of it must pass `learnAnchor`'s tolerance in a centred box. */
+private const val ANCHOR_PROBE = 2f
+
 /** Blurred copies per digit, from a touch of blur to the full one. */
 private const val NUMERIC_BLUR_LEVELS = 6
 
@@ -199,8 +201,8 @@ class NitroNumberView(context: Context) : View(context) {
       // swaps like a digit (`RollingEngine::changeText`): keep the text that leaves.
       if (engine.hasShownValue()) {
         val rtl = isRtl
-        fun ink(prefix: String) = if (rtl) splitAffix(prefix, spaceAtEnd = true).first else prefix
-        fun suffixInk(suffix: String) = if (rtl) splitAffix(suffix, spaceAtEnd = false).first else suffix
+        fun ink(prefix: String) = if (rtl) NumberLayout.splitAffix(prefix, spaceAtEnd = true).first else prefix
+        fun suffixInk(suffix: String) = if (rtl) NumberLayout.splitAffix(suffix, spaceAtEnd = false).first else suffix
         val t = now()
         fun change(slot: Int, from: String, to: String) {
           if (from == to) return
@@ -313,7 +315,7 @@ class NitroNumberView(context: Context) : View(context) {
 
   // region Fonts
 
-  private enum class GlyphRole {
+  internal enum class GlyphRole {
     /** The integer digits, the sign and the grouping separators. */
     DIGIT,
     PREFIX,
@@ -322,48 +324,28 @@ class NitroNumberView(context: Context) : View(context) {
     FRACTION,
   }
 
-  /** Digit / prefix / suffix / fraction paints with per-glyph width caches. */
-  private inner class FontSet(t: Typography) {
-    private val scale = systemFontMultiplier(t)
-    private val ink = t.color ?: defaultTextColor()
-    val digit = makePaint(t, t.fontSize * scale, ink)
-    val prefix = makePaint(t, (t.prefixFontSize ?: t.fontSize) * scale, t.prefixColor ?: ink)
-    val suffix = makePaint(t, (t.suffixFontSize ?: t.fontSize) * scale, t.suffixColor ?: ink)
-    val fraction = makePaint(t, (t.fractionFontSize ?: t.fontSize) * scale, t.fractionColor ?: ink)
+  /** [NumberFonts] with what drawing adds: colours, alignment and per-glyph caches. */
+  private inner class FontSet(t: Typography) :
+    NumberFonts(t, density, context.resources.configuration.fontScale, context.assets) {
+    init {
+      val ink = t.color ?: defaultTextColor()
+      digit.color = ink
+      prefix.color = t.prefixColor ?: ink
+      suffix.color = t.suffixColor ?: ink
+      fraction.color = t.fractionColor ?: ink
+    }
     private val prefixAlign = t.prefixAlign
     private val suffixAlign = t.suffixAlign
     private val fractionAlign = t.fractionAlign
-    /** The glyphs drawn for 0…9. */
-    val glyphs: Array<String> =
-      if (t.digitGlyphs.size == 10 && t.digitGlyphs.none { it.isEmpty() }) t.digitGlyphs.toTypedArray() else DIGITS
     private val glyphsKey = glyphs.joinToString("|")
     /** Every glyph in a row, whose ink the bottom alignment pins to. */
     private val allGlyphs = glyphs.joinToString("")
-    /** Letter spacing after a digit / prefix / suffix / fraction glyph, the seams (null: the letter spacing) and the affix offsets, in px. */
-    val digitSpacing = t.letterSpacing * scale * density
-    val prefixLetterSpacing = digitSpacing * ((t.prefixFontSize ?: t.fontSize) / t.fontSize)
-    val suffixLetterSpacing = digitSpacing * ((t.suffixFontSize ?: t.fontSize) / t.fontSize)
-    val fractionLetterSpacing = digitSpacing * ((t.fractionFontSize ?: t.fontSize) / t.fontSize)
-    val prefixSeam = t.prefixSpacing?.let { it * scale * density }
-    val suffixSeam = t.suffixSpacing?.let { it * scale * density }
     private val prefixOffset = t.prefixOffset * scale * density
     private val suffixOffset = t.suffixOffset * scale * density
-    private val digitMetrics: Paint.FontMetrics = digit.fontMetrics
     /** Each role's metrics, read once: `Paint.getFontMetrics()` allocates, and the layout asks per glyph per frame. */
     private val roleMetrics = Array(GlyphRole.entries.size) { paint(GlyphRole.entries[it]).fontMetrics }
-    /** Height of the line box (the digit paint's line height), in px. */
-    val lineHeight: Float = ceil(digitMetrics.descent - digitMetrics.ascent)
     /** The numeric transition's blur radius at full blur, in line heights. */
     val numericBlur: Float = NUMERIC_BLUR
-    /** Width of the widest digit glyph, in px. */
-    val digitWidth: Float
-    /** The same for the fraction digits, in their own font. */
-    val fractionDigitWidth: Float
-    /** Each digit at its own advance instead of the widest's (`tabularNums={false}`). */
-    val proportional = !t.tabularNums
-    /** The advance of each digit 0…9, in px. */
-    val digitWidths = FloatArray(10)
-    val fractionDigitWidths = FloatArray(10)
     private val widthCache = Array(GlyphRole.entries.size) { java.util.concurrent.ConcurrentHashMap<String, Float>() }
     /**
      * A wheel's whole digit strip, per role, blank-zero variant and modulus:
@@ -618,10 +600,6 @@ class NitroNumberView(context: Context) : View(context) {
     private fun threadPaint(role: GlyphRole): TextPaint = if (isMainThread()) paint(role) else maskPaints[role.ordinal]
 
     init {
-      for (d in 0..9) digitWidths[d] = width(glyphs[d], GlyphRole.DIGIT)
-      digitWidth = digitWidths.max()
-      for (d in 0..9) fractionDigitWidths[d] = width(glyphs[d], GlyphRole.FRACTION)
-      fractionDigitWidth = fractionDigitWidths.max()
       fractionBaseline = baseline(GlyphRole.FRACTION, glyphs[0], 0f)
       val m = roleMetrics[GlyphRole.FRACTION.ordinal]
       fractionCenterY = fractionBaseline + (m.ascent + m.descent) / 2f
@@ -635,18 +613,6 @@ class NitroNumberView(context: Context) : View(context) {
     }
 
     private fun key(role: GlyphRole): String = roleKeys[role.ordinal]
-
-    fun paint(role: GlyphRole): TextPaint = when (role) {
-      GlyphRole.DIGIT -> digit
-      GlyphRole.PREFIX -> prefix
-      GlyphRole.SUFFIX -> suffix
-      GlyphRole.FRACTION -> fraction
-    }
-
-    /** The widest digit of [role]'s font (the digits' or the fraction's). */
-    fun digitWidth(role: GlyphRole): Float = if (role == GlyphRole.FRACTION) fractionDigitWidth else digitWidth
-
-    fun digitWidths(role: GlyphRole): FloatArray = if (role == GlyphRole.FRACTION) fractionDigitWidths else digitWidths
 
     /** A [role] digit's baseline, given the top of the digit line box at 0. */
     fun digitBaseline(role: GlyphRole): Float = if (role == GlyphRole.FRACTION) fractionBaseline else -digitMetrics.ascent
@@ -681,14 +647,6 @@ class NitroNumberView(context: Context) : View(context) {
       GlyphRole.SUFFIX -> alignedBaseline(role, text, lineTop) + suffixOffset
     }
 
-    /** Letter spacing after a glyph of [role], in px. */
-    fun spacing(role: GlyphRole): Float = when (role) {
-      GlyphRole.DIGIT -> digitSpacing
-      GlyphRole.PREFIX -> prefixLetterSpacing
-      GlyphRole.SUFFIX -> suffixLetterSpacing
-      GlyphRole.FRACTION -> fractionLetterSpacing
-    }
-
     private fun alignment(role: GlyphRole): AffixAlign = when (role) {
       GlyphRole.PREFIX -> prefixAlign
       GlyphRole.SUFFIX -> suffixAlign
@@ -721,40 +679,6 @@ class NitroNumberView(context: Context) : View(context) {
       val bounds = Rect()
       threadPaint(role).getTextBounds("0", 0, 1, bounds)
       -bounds.top.toFloat()
-    }
-  }
-
-  /** System font scale for `allowFontScaling`, capped by `maxFontSizeMultiplier`. */
-  private fun systemFontMultiplier(t: Typography): Float {
-    if (!t.allowFontScaling) return 1f
-    val multiplier = context.resources.configuration.fontScale
-    return if (t.maxFontSizeMultiplier > 0f) min(multiplier, t.maxFontSizeMultiplier) else multiplier
-  }
-
-  private fun makePaint(t: Typography, sizeDp: Float, color: Int): TextPaint {
-    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
-    paint.typeface = makeTypeface(t)
-    paint.textSize = sizeDp * density
-    paint.color = color
-    // Tabular figures unless each digit is laid out at its own width.
-    paint.fontFeatureSettings = if (t.tabularNums) "tnum" else "pnum"
-    return paint
-  }
-
-  private fun makeTypeface(t: Typography): Typeface {
-    val family = t.fontFamily
-    return try {
-      if (!family.isNullOrEmpty()) {
-        ReactFontManager.getInstance().getTypeface(family, Typeface.NORMAL, t.fontWeight, context.assets)
-      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        Typeface.create(Typeface.DEFAULT, t.fontWeight, false)
-      } else if (t.fontWeight >= 600) {
-        Typeface.DEFAULT_BOLD
-      } else {
-        Typeface.DEFAULT
-      }
-    } catch (e: Throwable) {
-      if (t.fontWeight >= 600) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
   }
 
@@ -892,6 +816,7 @@ class NitroNumberView(context: Context) : View(context) {
     fontScale = 1f
     lastReportedWidth = -1f
     autoAnchor = null
+    anchorProbed = false
     awaitingLayout = false
     laidLeft = Int.MIN_VALUE
     laidRight = Int.MIN_VALUE
@@ -1514,7 +1439,7 @@ class NitroNumberView(context: Context) : View(context) {
         e.slot = -1
         e.fromText = null
       }
-      if (power > fd && isGroupBoundary(power - fd, format.groupingSizes)) addGlyph(format.groupingSeparator, GlyphRole.DIGIT, wheel.width, TEXT_GROUPING, anchor = 0)
+      if (power > fd && NumberLayout.isGroupBoundary(power - fd, format.groupingSizes)) addGlyph(format.groupingSeparator, GlyphRole.DIGIT, wheel.width, TEXT_GROUPING, anchor = 0)
       if (fd > 0 && power == fd) addGlyph(format.decimalSeparator, GlyphRole.FRACTION, decimal, TEXT_DECIMAL, anchor = 0)
     }
     if (rtl) {
@@ -1525,19 +1450,6 @@ class NitroNumberView(context: Context) : View(context) {
       addGlyph(suffixInk, GlyphRole.SUFFIX, 1.0, TEXT_SUFFIX, anchor = -1)
     }
     applySpacing(fonts, out)
-  }
-
-  /**
-   * Whether a grouping separator follows the [k]th integer digit counted from
-   * the decimal point: every three by default, or [sizes] (the first group,
-   * then each later one: [3, 2] is 12,34,567). A size of 0 is none.
-   */
-  private fun isGroupBoundary(k: Int, sizes: List<Int>): Boolean {
-    val primary = if (sizes.isEmpty()) 3 else sizes[0]
-    if (primary <= 0 || k < primary) return false
-    val secondary = if (sizes.size > 1) sizes[1] else primary
-    if (secondary <= 0) return k == primary
-    return (k - primary) % secondary == 0
   }
 
   /**
@@ -1631,8 +1543,8 @@ class NitroNumberView(context: Context) : View(context) {
   }
 
   private fun updateAffixBlocks(rtl: Boolean) {
-    val prefix = if (rtl) splitAffix(format.prefix, spaceAtEnd = true) else Pair(format.prefix, "")
-    val suffix = if (rtl) splitAffix(format.suffix, spaceAtEnd = false) else Pair(format.suffix, "")
+    val prefix = if (rtl) NumberLayout.splitAffix(format.prefix, spaceAtEnd = true) else Pair(format.prefix, "")
+    val suffix = if (rtl) NumberLayout.splitAffix(format.suffix, spaceAtEnd = false) else Pair(format.suffix, "")
     prefixInk = prefix.first
     prefixGap = prefix.second
     suffixInk = suffix.first
@@ -1681,6 +1593,23 @@ class NitroNumberView(context: Context) : View(context) {
   private fun hugsFigure(): Boolean =
     lastReportedWidth > 0f && (awaitingLayout || abs(width - lastReportedWidth * density) <= density)
 
+  /**
+   * The box mounts at its real size, so nothing has shown which edge its parent
+   * keeps when the figure first shrinks, and the box waits for the roll to end.
+   * Giving up the first couple of dp right away tells: [learnAnchor] sees the
+   * edge that stays, and the digits close towards it.
+   */
+  private fun probeAnchor(shrinkingTo: Float) {
+    val probe = lastReportedWidth - ANCHOR_PROBE
+    if (anchorProbed || alignment != Alignment.AUTO || autoAnchor != null || !hugsFigure() || probe <= shrinkingTo) return
+    anchorProbed = true
+    awaitingLayout = true
+    lastReportedWidth = probe
+    onIntrinsicSizeChange?.invoke(probe, lastReportedHeight)
+  }
+
+  private var anchorProbed = false
+
   private fun learnAnchor(left: Int, right: Int) {
     val previousLeft = laidLeft
     val previousRight = laidRight
@@ -1709,20 +1638,6 @@ class NitroNumberView(context: Context) : View(context) {
     invalidate()
   }
 
-  /**
-   * Splits an affix from the space it keeps against the digits - a prefix's
-   * trailing run, a suffix's leading one - as (ink, gap). An affix that is all
-   * space is one block.
-   */
-  private fun splitAffix(text: String, spaceAtEnd: Boolean): Pair<String, String> {
-    val isSpace = { c: Char -> c == ' ' || c == '\u00A0' || c == '\u2009' || c == '\u202F' }
-    var n = 0
-    while (n < text.length && isSpace(if (spaceAtEnd) text[text.length - 1 - n] else text[n])) n++
-    if (n == 0 || n == text.length) return Pair(text, "")
-    return if (spaceAtEnd) Pair(text.substring(0, text.length - n), text.substring(text.length - n))
-    else Pair(text.substring(n), text.substring(0, n))
-  }
-
   private fun settledWidth(): Float {
     val count = engine.settledPowerCount()
     while (settledWheels.size < count) settledWheels.add(Wheel())
@@ -1740,7 +1655,7 @@ class NitroNumberView(context: Context) : View(context) {
     sb.append(format.prefix)
     for (power in engine.settledPowerCount() - 1 downTo 0) {
       sb.append(engine.targetDigit(power))
-      if (power > fd && isGroupBoundary(power - fd, format.groupingSizes)) sb.append(format.groupingSeparator)
+      if (power > fd && NumberLayout.isGroupBoundary(power - fd, format.groupingSizes)) sb.append(format.groupingSeparator)
       if (fd > 0 && power == fd) sb.append(format.decimalSeparator)
     }
     sb.append(format.suffix)
@@ -1784,6 +1699,7 @@ class NitroNumberView(context: Context) : View(context) {
     // amount would visibly shrink and grow back.
     if (lastReportedWidth > 0f && widthDp < lastReportedWidth && engine.isRolling()) {
       pendingSizeReport = true
+      probeAnchor(widthDp)
       return
     }
     pendingSizeReport = false
@@ -2365,7 +2281,6 @@ class NitroNumberView(context: Context) : View(context) {
     fun queuedGlyphMasks(): Int = WarmExecutor.queued()
 
     /** The glyphs drawn for 0…9 unless `digitGlyphs` gives ten others. */
-    private val DIGITS = Array(10) { it.toString() }
     /** Flash paints a font set keeps per role (a change flash has an up and a down colour). */
     private const val TINT_SLOTS = 4
 

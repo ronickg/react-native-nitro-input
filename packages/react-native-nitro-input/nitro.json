@@ -84,6 +84,16 @@
         "language": "kotlin",
         "implementationClassName": "HybridNitroInputMeasure"
       }
+    },
+    "NitroNumberMeasure": {
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridNitroNumberMeasure"
+      },
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridNitroNumberMeasure"
+      }
     }
   },
   "ignorePaths": [

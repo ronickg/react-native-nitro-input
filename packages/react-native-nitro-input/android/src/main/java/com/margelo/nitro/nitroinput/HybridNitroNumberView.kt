@@ -14,7 +14,7 @@ import com.margelo.nitro.views.RecyclableView
  */
 @Keep
 @DoNotStrip
-class HybridNitroNumberView(private val context: ThemedReactContext) : HybridNitroNumberViewSpec(), RecyclableView {
+class HybridNitroNumberView(private val context: ThemedReactContext) : HybridNitroNumberViewSpec(), RecyclableView, NumberSizingProps {
   private val mainHandler = Handler(Looper.getMainLooper())
 
   /**
@@ -469,49 +469,22 @@ class HybridNitroNumberView(private val context: ThemedReactContext) : HybridNit
     if (!configDirty) return
     configDirty = false
 
-    rollingView.typography = NitroNumberView.Typography(
-      fontSize = (textSize ?: 32.0).toFloat(),
-      prefixFontSize = prefixFontSize?.toFloat(),
-      suffixFontSize = suffixFontSize?.toFloat(),
-      fontWeight = clampInt(textWeight, 100, 900, 400),
-      fontFamily = textFamily,
+    // The sizing half of the mapping is shared with HybridNitroNumberMeasure,
+    // which sizes the number before this view exists (NumberSizing.kt).
+    rollingView.typography = numberSizingTypographyOf(this).copy(
       color = textColor?.let { colorFromARGB(it) },
       prefixAlign = mapAffixAlign(prefixAlign ?: affixAlign),
       suffixAlign = mapAffixAlign(suffixAlign ?: affixAlign),
-      letterSpacing = (textLetterSpacing ?: 0.0).takeIf { it.isFinite() }?.toFloat() ?: 0f,
-      prefixSpacing = prefixSpacing?.takeIf { it.isFinite() }?.toFloat(),
-      suffixSpacing = suffixSpacing?.takeIf { it.isFinite() }?.toFloat(),
       prefixOffset = (prefixOffset ?: 0.0).takeIf { it.isFinite() }?.toFloat() ?: 0f,
       suffixOffset = (suffixOffset ?: 0.0).takeIf { it.isFinite() }?.toFloat() ?: 0f,
-      tabularNums = tabularNums ?: true,
       prefixColor = prefixColor?.let { colorFromARGB(it) },
       suffixColor = suffixColor?.let { colorFromARGB(it) },
       fractionColor = fractionColor?.let { colorFromARGB(it) },
-      fractionFontSize = fractionFontSize?.takeIf { it.isFinite() && it > 0 }?.toFloat(),
       fractionAlign = mapAffixAlign(fractionAlign),
-      digitGlyphs = digitGlyphs?.toList() ?: emptyList(),
       adjustsFontSizeToFit = adjustsFontSizeToFit ?: false,
       minimumFontScale = (minimumFontScale ?: 0.5).coerceIn(0.05, 1.0).toFloat(),
-      allowFontScaling = allowFontScaling ?: false,
-      maxFontSizeMultiplier = Math.max(0.0, maxFontSizeMultiplier ?: 0.0).toFloat(),
     )
-    rollingView.format = NitroNumberView.Format(
-      fractionDigits = clampInt(fractionDigits, 0, 9, 0),
-      minimumIntegerDigits = clampInt(minimumIntegerDigits, 1, 15, 1),
-      groupingSeparator = groupingSeparator ?: "",
-      decimalSeparator = decimalSeparator ?: ".",
-      prefix = prefix ?: "",
-      suffix = suffix ?: "",
-      signDisplay = when (signDisplay) {
-        NitroNumberSignDisplay.ALWAYS -> 1
-        NitroNumberSignDisplay.EXCEPTZERO -> 2
-        NitroNumberSignDisplay.NEGATIVE -> 3
-        NitroNumberSignDisplay.NEVER -> 4
-        NitroNumberSignDisplay.AUTO, null -> 0
-      },
-      plusSign = plusSign?.takeIf { it.isNotEmpty() } ?: "+",
-      minusSign = minusSign?.takeIf { it.isNotEmpty() } ?: "-",
-      groupingSizes = groupingSizes?.map { if (it.isFinite()) Math.max(0, Math.rint(it).toInt()) else 0 } ?: emptyList(),
+    rollingView.format = numberFormatOf(this).copy(
       digitMax = digitMax?.map { if (it.isFinite()) Math.rint(it).toInt() else 9 } ?: emptyList(),
     )
     rollingView.timing = NitroNumberView.Timing(
@@ -592,11 +565,6 @@ class HybridNitroNumberView(private val context: ThemedReactContext) : HybridNit
 
   private fun onMain(block: () -> Unit) {
     if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
-  }
-
-  private fun clampInt(value: Double?, lower: Int, upper: Int, fallback: Int): Int {
-    if (value == null || !value.isFinite()) return fallback
-    return Math.rint(value).toInt().coerceIn(lower, upper)
   }
 
   private fun colorFromARGB(value: Double): Int? {

@@ -50,7 +50,7 @@ final class NitroNumberView: UIView {
     case baseline, center, top, bottom
   }
 
-  struct Typography: Equatable {
+  struct Typography: Hashable {
     var fontSize: CGFloat = 32
     var prefixFontSize: CGFloat? = nil
     var suffixFontSize: CGFloat? = nil
@@ -299,17 +299,12 @@ final class NitroNumberView: UIView {
 
   // MARK: - Fonts
 
-  private enum GlyphRole {
+  enum GlyphRole {
     /// The integer digits, the sign and the grouping separators.
     case digit
     case prefix, suffix
     /// The fraction digits and the decimal separator (`fractionFontSize`, `fractionColor`).
     case fraction
-  }
-
-  private struct GlyphKey: Hashable {
-    let text: String
-    let role: GlyphRole
   }
 
   /// Images every NitroNumber shares, kept while they are in use. A numeric
@@ -381,12 +376,8 @@ final class NitroNumberView: UIView {
     }
   }
 
-  /// Digit / prefix / suffix fonts with per-glyph caches.
-  private final class FontSet {
-    let digit: UIFont
-    let prefix: UIFont
-    let suffix: UIFont
-    let fraction: UIFont
+  /// `NumberFonts` with what drawing adds: colours, alignment and per-glyph image caches.
+  private final class FontSet: NumberFonts {
     /// The text color resolved for the view's traits: the glyph images bake it
     /// in, and `.label` is dynamic (see `traitCollectionDidChange`).
     let color: UIColor
@@ -397,35 +388,12 @@ final class NitroNumberView: UIView {
     let prefixAlign: AffixAlign
     let suffixAlign: AffixAlign
     let fractionAlign: AffixAlign
-    /// The glyphs drawn for 0…9.
-    let glyphs: [String]
     private let glyphsKey: String
-    /// Letter spacing after a digit / prefix / suffix glyph, and the spacing at the affix seams (nil: the letter spacing), scaled with the fonts.
-    let digitSpacing: CGFloat
-    let prefixLetterSpacing: CGFloat
-    let suffixLetterSpacing: CGFloat
-    let fractionLetterSpacing: CGFloat
-    let prefixSeam: CGFloat?
-    let suffixSeam: CGFloat?
     let prefixOffset: CGFloat
     let suffixOffset: CGFloat
-    /// Height of the line box (the digit font's line height).
-    let lineHeight: CGFloat
     /// The numeric transition's blur radius at full blur, in line heights.
     let numericBlur: CGFloat = NitroNumberView.numericBlur
-    /// Width of the widest digit glyph.
-    private(set) var digitWidth: CGFloat = 0
-    /// Each digit at its own advance instead of the widest's (`tabularNums={false}`).
-    let proportional: Bool
-    /// The advance of each digit 0…9.
-    private(set) var digitWidths: [CGFloat] = []
-    /// The same for the fraction digits, in their own font.
-    private(set) var fractionDigitWidth: CGFloat = 0
-    private(set) var fractionDigitWidths: [CGFloat] = []
-    // Keyed by a value type rather than a concatenated string: a lookup on the
-    // frame path must not allocate.
     private var glyphCache: [GlyphKey: NSAttributedString] = [:]
-    private var widthCache: [GlyphKey: CGFloat] = [:]
     private var inkDescentCache: [GlyphKey: CGFloat] = [:]
 
     /// The rasterized glyphs and strips are shared by every rolling number
@@ -502,11 +470,6 @@ final class NitroNumberView: UIView {
       // The view's own display, not the main screen's (deprecated, and absent on visionOS).
       renderScale = max(1, traits.displayScale)
       let scale = NitroNumberView.systemFontMultiplier(t)
-      proportional = !t.tabularNums
-      digit = NitroNumberView.makeFont(size: t.fontSize * scale, weight: t.fontWeight, family: t.fontFamily, tabular: t.tabularNums)
-      prefix = NitroNumberView.makeFont(size: (t.prefixFontSize ?? t.fontSize) * scale, weight: t.fontWeight, family: t.fontFamily, tabular: t.tabularNums)
-      suffix = NitroNumberView.makeFont(size: (t.suffixFontSize ?? t.fontSize) * scale, weight: t.fontWeight, family: t.fontFamily, tabular: t.tabularNums)
-      fraction = NitroNumberView.makeFont(size: (t.fractionFontSize ?? t.fontSize) * scale, weight: t.fontWeight, family: t.fontFamily, tabular: t.tabularNums)
       color = t.color.resolvedColor(with: traits)
       prefixColor = (t.prefixColor ?? t.color).resolvedColor(with: traits)
       suffixColor = (t.suffixColor ?? t.color).resolvedColor(with: traits)
@@ -518,45 +481,16 @@ final class NitroNumberView: UIView {
       prefixAlign = t.prefixAlign
       suffixAlign = t.suffixAlign
       fractionAlign = t.fractionAlign
-      glyphs = t.digitGlyphs.count == 10 && !t.digitGlyphs.contains(where: \.isEmpty) ? t.digitGlyphs : (0...9).map { String($0) }
-      glyphsKey = glyphs.joined(separator: "|")
-      digitSpacing = t.letterSpacing * scale
-      prefixLetterSpacing = t.letterSpacing * scale * (prefix.pointSize / digit.pointSize)
-      suffixLetterSpacing = t.letterSpacing * scale * (suffix.pointSize / digit.pointSize)
-      fractionLetterSpacing = t.letterSpacing * scale * (fraction.pointSize / digit.pointSize)
-      prefixSeam = t.prefixSpacing.map { $0 * scale }
-      suffixSeam = t.suffixSpacing.map { $0 * scale }
       prefixOffset = t.prefixOffset * scale
       suffixOffset = t.suffixOffset * scale
-      lineHeight = ceil(digit.lineHeight)
-      digitWidths = (0...9).map { width(of: glyphs[$0], role: .digit) }
-      digitWidth = digitWidths.max() ?? 0
-      fractionDigitWidths = (0...9).map { width(of: glyphs[$0], role: .fraction) }
-      fractionDigitWidth = fractionDigitWidths.max() ?? 0
-    }
-
-    /// The widest digit of `role`'s font (the digits' or the fraction's).
-    func digitWidth(for role: GlyphRole) -> CGFloat {
-      role == .fraction ? fractionDigitWidth : digitWidth
-    }
-
-    func digitWidths(for role: GlyphRole) -> [CGFloat] {
-      role == .fraction ? fractionDigitWidths : digitWidths
+      glyphsKey = Self.digitGlyphs(t).joined(separator: "|")
+      super.init(t)
     }
 
     /// The vertical centre of a `role` digit in the line box (a swapping glyph's).
     func digitCenterY(for role: GlyphRole) -> CGFloat {
       guard role == .fraction else { return lineHeight / 2 }
       return top(for: .fraction, text: glyphs[0], lineTop: 0) + fraction.lineHeight / 2
-    }
-
-    func font(for role: GlyphRole) -> UIFont {
-      switch role {
-      case .digit: return digit
-      case .prefix: return prefix
-      case .suffix: return suffix
-      case .fraction: return fraction
-      }
     }
 
     func attributed(_ text: String, role: GlyphRole) -> NSAttributedString {
@@ -568,14 +502,6 @@ final class NitroNumberView: UIView {
       ])
       glyphCache[key] = string
       return string
-    }
-
-    func width(of text: String, role: GlyphRole) -> CGFloat {
-      let key = GlyphKey(text: text, role: role)
-      if let cached = widthCache[key] { return cached }
-      let width = attributed(text, role: role).size().width
-      widthCache[key] = width
-      return width
     }
 
     /// The glyph rasterized once (text color baked in, at screen density) so a
@@ -812,16 +738,6 @@ final class NitroNumberView: UIView {
       case .fraction: return alignedTop(for: role, text: text, lineTop: lineTop)
       case .prefix: return alignedTop(for: role, text: text, lineTop: lineTop) + prefixOffset
       case .suffix: return alignedTop(for: role, text: text, lineTop: lineTop) + suffixOffset
-      }
-    }
-
-    /// Letter spacing after a glyph of `role`.
-    func spacing(for role: GlyphRole) -> CGFloat {
-      switch role {
-      case .digit: return digitSpacing
-      case .prefix: return prefixLetterSpacing
-      case .suffix: return suffixLetterSpacing
-      case .fraction: return fractionLetterSpacing
       }
     }
 
@@ -1096,6 +1012,7 @@ final class NitroNumberView: UIView {
     leavingText = [nil, nil, nil, nil, nil]
     moving = false
     autoAnchor = nil
+    anchorProbed = false
     awaitingLayout = false
     laidFrame = nil
     pendingSizeReport = false
@@ -1338,7 +1255,7 @@ final class NitroNumberView: UIView {
   }
 
   /// Dynamic Type multiplier for `allowFontScaling`, capped by `maxFontSizeMultiplier`.
-  private static func systemFontMultiplier(_ t: Typography) -> CGFloat {
+  static func systemFontMultiplier(_ t: Typography) -> CGFloat {
     guard t.allowFontScaling else { return 1 }
     let multiplier = UIFontMetrics(forTextStyle: .body).scaledValue(for: 100) / 100
     if t.maxFontSizeMultiplier > 0 {
@@ -1347,7 +1264,7 @@ final class NitroNumberView: UIView {
     return multiplier
   }
 
-  private static func makeFont(size: CGFloat, weight: CGFloat, family: String?, tabular: Bool) -> UIFont {
+  static func makeFont(size: CGFloat, weight: CGFloat, family: String?, tabular: Bool) -> UIFont {
     let uiWeight = uiWeight(weight)
     let traits: [UIFontDescriptor.TraitKey: Any] = [.weight: uiWeight]
     var base: UIFont
@@ -1373,6 +1290,11 @@ final class NitroNumberView: UIView {
     }
     let descriptor = base.fontDescriptor.addingAttributes([.featureSettings: [feature]])
     return UIFont(descriptor: descriptor, size: size)
+  }
+
+  /// Whether `makeFont` finds `family`, rather than falling back to the system font.
+  static func isFontAvailable(_ family: String) -> Bool {
+    UIFont(name: family, size: 12) != nil || !UIFont.fontNames(forFamilyName: family).isEmpty
   }
 
   private static func uiWeight(_ w: CGFloat) -> UIFont.Weight {
@@ -1505,7 +1427,7 @@ final class NitroNumberView: UIView {
   /// Whether a grouping separator follows the `k`th integer digit counted
   /// from the decimal point: every three by default, or `sizes` (the first
   /// group, then each later one: [3, 2] is 12,34,567). A size of 0 is none.
-  private static func isGroupBoundary(_ k: Int, sizes: [Int]) -> Bool {
+  static func isGroupBoundary(_ k: Int, sizes: [Int]) -> Bool {
     let primary = sizes.first ?? 3
     guard primary > 0, k >= primary else { return false }
     let secondary = sizes.count > 1 ? sizes[1] : primary
@@ -1628,6 +1550,23 @@ final class NitroNumberView: UIView {
     lastReportedSize.width > 0 && (awaitingLayout || abs(bounds.width - lastReportedSize.width) <= 1)
   }
 
+  /// The box mounts at its real size, so nothing has shown which edge its parent
+  /// keeps when the figure first shrinks, and the box waits for the roll to end.
+  /// Giving up the first couple of points right away tells: `learnAnchor` sees
+  /// the edge that stays, and the digits close towards it.
+  private func probeAnchor(shrinkingTo width: CGFloat) {
+    let probe = lastReportedSize.width - Self.anchorProbe
+    guard !anchorProbed, alignment == .auto, autoAnchor == nil, hugsFigure, probe > width else { return }
+    anchorProbed = true
+    awaitingLayout = true
+    lastReportedSize.width = probe
+    onIntrinsicSizeChange?(lastReportedSize)
+  }
+
+  /// Wide enough for half of it to pass `learnAnchor`'s tolerance in a centred box.
+  private static let anchorProbe: CGFloat = 2
+  private var anchorProbed = false
+
   /// Where the box sits in the view that lays it out (Fabric wraps a Hybrid
   /// View in its component view, whose parent that is).
   private func learnAnchor() {
@@ -1651,7 +1590,7 @@ final class NitroNumberView: UIView {
   /// Splits an affix from the space it keeps against the digits: a prefix's
   /// trailing run, a suffix's leading one. An affix that is all space is one
   /// block.
-  private static func splitAffix(_ text: String, spaceAtEnd: Bool) -> (ink: String, gap: String) {
+  static func splitAffix(_ text: String, spaceAtEnd: Bool) -> (ink: String, gap: String) {
     let scalars = Array(text.unicodeScalars)
     var n = 0
     while n < scalars.count, affixSpaces.contains(spaceAtEnd ? scalars[scalars.count - 1 - n] : scalars[n]) {
@@ -1730,6 +1669,7 @@ final class NitroNumberView: UIView {
     // amount would visibly shrink and grow back.
     if lastReportedSize != .zero, size.width < lastReportedSize.width, engine.isRolling() {
       pendingSizeReport = true
+      probeAnchor(shrinkingTo: size.width)
       return
     }
     pendingSizeReport = false

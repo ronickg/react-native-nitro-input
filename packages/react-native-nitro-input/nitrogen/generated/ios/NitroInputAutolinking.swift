@@ -83,4 +83,16 @@ public final class NitroInputAutolinking {
   public static func isNitroInputMeasureRecyclable() -> Bool {
     return HybridNitroInputMeasure.self is any RecyclableView.Type
   }
+  
+  public static func createNitroNumberMeasure() -> bridge.std__shared_ptr_HybridNitroNumberMeasureSpec_ {
+    let hybridObject = HybridNitroNumberMeasure()
+    return { () -> bridge.std__shared_ptr_HybridNitroNumberMeasureSpec_ in
+      let __cxxWrapped = hybridObject.getCxxWrapper()
+      return __cxxWrapped.getCxxPart()
+    }()
+  }
+  
+  public static func isNitroNumberMeasureRecyclable() -> Bool {
+    return HybridNitroNumberMeasure.self is any RecyclableView.Type
+  }
 }

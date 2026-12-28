@@ -5,6 +5,10 @@
 - **iOS** Popping a nested stack can now dismiss the keyboard with the screen
   instead of waiting out `keyboardHandoffMs`. A field on the screen underneath
   can still take over the keyboard without it closing and reopening.
+- **`NitroNumber` lays out at its real size from the first frame.** Its first
+  layout had no width until the view reported one a commit later, so whatever
+  sat next to it moved into place after it appeared. It is now measured
+  before its view exists, as `NitroInput` already is.
 
 ## 0.4.6
 

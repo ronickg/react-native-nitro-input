@@ -14,6 +14,8 @@ namespace margelo::nitro::nitroinput { class HybridNitroInputMeasureSpec; }
 namespace margelo::nitro::nitroinput { class HybridNitroInputViewSpec; }
 // Forward declaration of `HybridNitroNumberFormatPlatformSpec` to properly resolve imports.
 namespace margelo::nitro::nitroinput { class HybridNitroNumberFormatPlatformSpec; }
+// Forward declaration of `HybridNitroNumberMeasureSpec` to properly resolve imports.
+namespace margelo::nitro::nitroinput { class HybridNitroNumberMeasureSpec; }
 // Forward declaration of `HybridNitroNumberViewSpec` to properly resolve imports.
 namespace margelo::nitro::nitroinput { class HybridNitroNumberViewSpec; }
 // Forward declaration of `HybridNitroPlatformNumberFormatterSpec` to properly resolve imports.
@@ -44,6 +46,8 @@ namespace margelo::nitro::nitroinput { enum class NitroNumberRevealStyle; }
 namespace margelo::nitro::nitroinput { enum class NitroNumberShimmerDirection; }
 // Forward declaration of `NitroNumberSignDisplay` to properly resolve imports.
 namespace margelo::nitro::nitroinput { enum class NitroNumberSignDisplay; }
+// Forward declaration of `NitroNumberSize` to properly resolve imports.
+namespace margelo::nitro::nitroinput { struct NitroNumberSize; }
 // Forward declaration of `NitroNumberTextAlign` to properly resolve imports.
 namespace margelo::nitro::nitroinput { enum class NitroNumberTextAlign; }
 // Forward declaration of `NitroNumberTransition` to properly resolve imports.
@@ -56,6 +60,8 @@ namespace NitroInput { class HybridNitroInputMeasureSpec_cxx; }
 namespace NitroInput { class HybridNitroInputViewSpec_cxx; }
 // Forward declaration of `HybridNitroNumberFormatPlatformSpec_cxx` to properly resolve imports.
 namespace NitroInput { class HybridNitroNumberFormatPlatformSpec_cxx; }
+// Forward declaration of `HybridNitroNumberMeasureSpec_cxx` to properly resolve imports.
+namespace NitroInput { class HybridNitroNumberMeasureSpec_cxx; }
 // Forward declaration of `HybridNitroNumberViewSpec_cxx` to properly resolve imports.
 namespace NitroInput { class HybridNitroNumberViewSpec_cxx; }
 // Forward declaration of `HybridNitroPlatformNumberFormatterSpec_cxx` to properly resolve imports.
@@ -69,6 +75,7 @@ namespace NitroInput { class HybridNitroTextViewSpec_cxx; }
 #include "HybridNitroInputMeasureSpec.hpp"
 #include "HybridNitroInputViewSpec.hpp"
 #include "HybridNitroNumberFormatPlatformSpec.hpp"
+#include "HybridNitroNumberMeasureSpec.hpp"
 #include "HybridNitroNumberViewSpec.hpp"
 #include "HybridNitroPlatformNumberFormatterSpec.hpp"
 #include "HybridNitroTextMeasureSpec.hpp"
@@ -84,6 +91,7 @@ namespace NitroInput { class HybridNitroTextViewSpec_cxx; }
 #include "NitroNumberRevealStyle.hpp"
 #include "NitroNumberShimmerDirection.hpp"
 #include "NitroNumberSignDisplay.hpp"
+#include "NitroNumberSize.hpp"
 #include "NitroNumberTextAlign.hpp"
 #include "NitroNumberTransition.hpp"
 #include <NitroModules/Result.hpp>
@@ -723,6 +731,27 @@ namespace margelo::nitro::nitroinput::bridge::swift {
   // pragma MARK: std::weak_ptr<HybridNitroNumberViewSpec>
   using std__weak_ptr_HybridNitroNumberViewSpec_ = std::weak_ptr<HybridNitroNumberViewSpec>;
   inline std__weak_ptr_HybridNitroNumberViewSpec_ weakify_std__shared_ptr_HybridNitroNumberViewSpec_(const std::shared_ptr<HybridNitroNumberViewSpec>& strong) noexcept { return strong; }
+  
+  // pragma MARK: std::shared_ptr<HybridNitroNumberMeasureSpec>
+  /**
+   * Specialized version of `std::shared_ptr<HybridNitroNumberMeasureSpec>`.
+   */
+  using std__shared_ptr_HybridNitroNumberMeasureSpec_ = std::shared_ptr<HybridNitroNumberMeasureSpec>;
+  std::shared_ptr<HybridNitroNumberMeasureSpec> create_std__shared_ptr_HybridNitroNumberMeasureSpec_(void* NON_NULL swiftUnsafePointer) noexcept;
+  void* NON_NULL get_std__shared_ptr_HybridNitroNumberMeasureSpec_(std__shared_ptr_HybridNitroNumberMeasureSpec_ cppType);
+  
+  // pragma MARK: std::weak_ptr<HybridNitroNumberMeasureSpec>
+  using std__weak_ptr_HybridNitroNumberMeasureSpec_ = std::weak_ptr<HybridNitroNumberMeasureSpec>;
+  inline std__weak_ptr_HybridNitroNumberMeasureSpec_ weakify_std__shared_ptr_HybridNitroNumberMeasureSpec_(const std::shared_ptr<HybridNitroNumberMeasureSpec>& strong) noexcept { return strong; }
+  
+  // pragma MARK: Result<NitroNumberSize>
+  using Result_NitroNumberSize_ = Result<NitroNumberSize>;
+  inline Result_NitroNumberSize_ create_Result_NitroNumberSize_(const NitroNumberSize& value) noexcept {
+    return Result<NitroNumberSize>::withValue(value);
+  }
+  inline Result_NitroNumberSize_ create_Result_NitroNumberSize_(const std::exception_ptr& error) noexcept {
+    return Result<NitroNumberSize>::withError(error);
+  }
   
   // pragma MARK: std::shared_ptr<HybridNitroTextMeasureSpec>
   /**
