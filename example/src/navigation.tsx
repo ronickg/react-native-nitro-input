@@ -49,7 +49,7 @@ export type RootStackParamList = {
   NumberStress: { mode?: NumberStressMode } | undefined
   MoneyFormat: undefined
   SavingsDial: undefined
-  HomeBalance: { hidden?: boolean; autorun?: boolean } | undefined
+  HomeBalance: { hidden?: boolean; autorun?: boolean; transition?: 'roll' | 'numeric' } | undefined
   UnoAmountPicker: undefined
   UnoMaskedInputs: undefined
   PagerFields: { impl?: 'ours' | 'rn' } | undefined

@@ -73,17 +73,21 @@ describe('the size before the view reports', () => {
     expect(sizeStyle(renderer)).toEqual({ width: 87, height: 29 })
   })
 
-  it('is measured until the view has reported, and never after', () => {
+  it('is measured again when the width can change, and only then', () => {
     const renderer = render(<NitroNumber value={12} />)
     mockMeasure.mockImplementation(() => ({ width: 140, height: 29 }))
     act(() => renderer.update(<NitroNumber value={1200} />))
     expect(sizeStyle(renderer)).toEqual({ width: 140, height: 29 })
     report(renderer, 140, 29)
     mockMeasure.mockClear()
-    // The box follows the roll from here: the view says when to resize it.
-    act(() => renderer.update(<NitroNumber value={1} />))
+    // As many digits, all as wide: nothing to measure.
+    act(() => renderer.update(<NitroNumber value={1201} />))
     expect(mockMeasure).not.toHaveBeenCalled()
-    expect(sizeStyle(renderer)).toEqual({ width: 140, height: 29 })
+    // Fewer: the commit that brings the value brings the width.
+    mockMeasure.mockImplementation(() => ({ width: 40, height: 29 }))
+    act(() => renderer.update(<NitroNumber value={1} />))
+    expect(mockMeasure).toHaveBeenCalledTimes(1)
+    expect(sizeStyle(renderer)).toEqual({ width: 40, height: 29 })
   })
 
   it('falls back to the line guess without a native measure, or when it throws', () => {

@@ -28,8 +28,8 @@
 - **`NitroNumber` gets `hidden`,** for a "hide my balance" switch. Four dots
   stand in for the sign, the digits and the separators (`$••••`), always as
   many, so neither the amount's length nor a change of it shows, and
-  VoiceOver and TalkBack read the dots instead of the amount. Toggling it
-  fades between the two.
+  VoiceOver and TalkBack read the dots instead of the amount. `hidden="all"`
+  hides the currency too (`••••`). Toggling it fades between the two.
 
 ## 0.4.6
 

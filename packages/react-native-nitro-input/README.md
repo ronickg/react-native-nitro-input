@@ -905,7 +905,7 @@ import { NitroTime } from 'react-native-nitro-input'
 | `onRevealMilestone` | `(index, value) => void` | – | The count reached a milestone. |
 | `onRevealEnd` | `() => void` | – | The reveal landed (pop rung out). |
 | `loading` | `boolean` | `false` | "Shine" glint: a slanted, text-wide band sweeps through the ink; cross-fades on toggle. |
-| `hidden` | `boolean` | `false` | Hides the amount: four dots for the sign, digits and separators (`$••••`), whatever its length; fades on toggle. |
+| `hidden` | `boolean \| 'all'` | `false` | Hides the amount: four dots for the sign, digits and separators (`$••••`), whatever its length; `'all'` hides the prefix and suffix too (`••••`). Fades on toggle. |
 | `shimmerColor` | `ColorValue` | light neutral | Color of the glint's core (`#D6D9E1`, `#2B2E37` in dark mode). |
 | `shimmerDuration` | `number` | `950` | ms per sweep (linear, repeating). |
 | `shimmerAngle` | `number` | `31` | The band's slant in degrees (0 upright). |

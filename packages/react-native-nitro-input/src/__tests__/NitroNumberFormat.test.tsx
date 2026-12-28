@@ -123,6 +123,9 @@ describe('NitroNumber with a format', () => {
     // One the app set itself is not the format's to drop.
     act(() => renderer.update(<NitroNumber format={format} value={1234567} suffix=" USD" hidden />))
     expect(nativeProps(renderer).suffix).toBe(' USD')
+    // Unless everything is to go, the currency with it.
+    act(() => renderer.update(<NitroNumber format={format} value={1234567} suffix=" USD" hidden="all" />))
+    expect(nativeProps(renderer)).toMatchObject({ prefix: '', suffix: '', hidden: true })
   })
 
   it('lets fractionDigits hold every value to one count', () => {

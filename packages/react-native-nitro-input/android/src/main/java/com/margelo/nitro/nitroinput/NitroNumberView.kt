@@ -643,9 +643,22 @@ class NitroNumberView(context: Context) : View(context) {
     fun shaped(text: String, role: GlyphRole): ShapedText =
       shapedCache[role.ordinal].getOrPut(text) { ShapedText.of(text, paint(role)) }
 
+    /**
+     * Down from the digits' baseline to the hidden figure's: a font draws its
+     * bullet for lowercase text, and the dots stand in the middle of the digits.
+     */
+    private val hiddenShift: Float by lazy {
+      fun middle(text: String): Float {
+        val bounds = Rect()
+        threadPaint(GlyphRole.DIGIT).getTextBounds(text, 0, text.length, bounds)
+        return bounds.exactCenterY()
+      }
+      middle(allGlyphs) - middle(NumberLayout.HIDDEN_TEXT)
+    }
+
     /** Baseline y for `role` drawing `text`, given the top of the digit line box. */
     fun baseline(role: GlyphRole, text: String, lineTop: Float): Float = when (role) {
-      GlyphRole.DIGIT -> lineTop - digitMetrics.ascent
+      GlyphRole.DIGIT -> lineTop - digitMetrics.ascent + if (text == NumberLayout.HIDDEN_TEXT) hiddenShift else 0f
       GlyphRole.FRACTION -> alignedBaseline(role, text, lineTop)
       GlyphRole.PREFIX -> alignedBaseline(role, text, lineTop) + prefixOffset
       GlyphRole.SUFFIX -> alignedBaseline(role, text, lineTop) + suffixOffset

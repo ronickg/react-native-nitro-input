@@ -12,7 +12,8 @@ import type { RootStackParamList } from '../navigation'
  * hide the figures, switch the currency (symbol, its side, separators,
  * decimals) and change the values, alone or on top of each other, which is
  * where a figure that opens or closes from the wrong edge shows as a jump.
- * One too long for the screen shrinks to fit it.
+ * One too long for the screen shrinks to fit it. Hidden, the balance loses its
+ * currency too (`hidden="all"`); the others keep theirs.
  *
  * "RN Text" draws the same figures with React Native's `Text`, the reference
  * for where a box should be and when: its new width comes with its new text.
@@ -81,7 +82,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
 
 export function HomeBalanceScreen({ route }: NativeStackScreenProps<RootStackParamList, 'HomeBalance'>) {
   const [state, setState] = useState<Settings>({ hidden: route.params?.hidden ?? false, currency: 0, cash: START.cash, loading: false })
-  const [transition, setTransition] = useState<NitroNumberTransition>('roll')
+  const [transition, setTransition] = useState<NitroNumberTransition>(route.params?.transition ?? 'roll')
   const [slow, setSlow] = useState(false)
   const [boxes, setBoxes] = useState(false)
   const [plain, setPlain] = useState(false)
@@ -153,6 +154,7 @@ export function HomeBalanceScreen({ route }: NativeStackScreenProps<RootStackPar
             <Figure
               {...figure}
               testID="hb-balance"
+              hidden={hidden && 'all'}
               value={money(cash + START.credit)}
               format={currency.whole}
               fontSize={52}
@@ -233,10 +235,10 @@ function Figure({ plain, ...props }: FigureProps) {
   const digits = parts.findIndex(part => part.type === 'integer')
   const lead = symbol < digits
   const ink = parts.map(part => part.value)
-  const mark = hidden ? ink[symbol] : ink.slice(0, digits).join('')
+  const mark = hidden === 'all' ? '' : hidden ? ink[symbol] : ink.slice(0, digits).join('')
   const rest = hidden ? '••••' : ink.slice(lead ? digits : 0, lead ? undefined : symbol).join('')
   const plus = signDisplay === 'exceptZero' && Number(value) > 0 && !hidden ? '+' : ''
-  const affix = <Text style={{ fontSize: prefixFontSize ?? fontSize }}>{lead ? mark : ink[symbol]}</Text>
+  const affix = <Text style={{ fontSize: prefixFontSize ?? fontSize }}>{lead || hidden ? mark : ink[symbol]}</Text>
   return (
     <Text
       testID={testID}

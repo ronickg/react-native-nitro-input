@@ -737,10 +737,20 @@ final class NitroNumberView: UIView {
       return descent
     }
 
+    /// Down from the digits' line box to the hidden figure's: a font draws its
+    /// bullet for lowercase text, and the dots stand in the middle of the digits.
+    private lazy var hiddenShift: CGFloat = {
+      func middle(_ text: String) -> CGFloat {
+        let bounds = CTLineGetImageBounds(CTLineCreateWithAttributedString(attributed(text, role: .digit)), nil)
+        return bounds.isNull ? 0 : bounds.midY
+      }
+      return ((middle(NumberFonts.hiddenText) - middle(glyphs.joined())) * renderScale).rounded() / renderScale
+    }()
+
     /// Top of the glyph's line box for `role` drawing `text`, given the top of the digit line box.
     func top(for role: GlyphRole, text: String, lineTop: CGFloat) -> CGFloat {
       switch role {
-      case .digit: return lineTop
+      case .digit: return text == NumberFonts.hiddenText ? lineTop + hiddenShift : lineTop
       case .fraction: return alignedTop(for: role, text: text, lineTop: lineTop)
       case .prefix: return alignedTop(for: role, text: text, lineTop: lineTop) + prefixOffset
       case .suffix: return alignedTop(for: role, text: text, lineTop: lineTop) + suffixOffset

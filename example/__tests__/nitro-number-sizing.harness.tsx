@@ -36,6 +36,7 @@ const CASES: [string, NitroNumberProps][] = [
   ['a currency NumberFormat', { value: -9876.5, format: usd }],
   ['a compact NumberFormat', { value: 1234567, format: compact }],
   ['a hidden amount', { ...affixed, value: -1234567.89, hidden: true }],
+  ['an amount hidden with its currency', { ...affixed, value: -1234567.89, hidden: 'all' }],
   ['a hidden compact amount', { value: 1234567, format: compact, hidden: true }],
   ['a small fraction', { ...affixed, fontSize: 40, fractionFontSize: 20 }],
   ['affixes in their own sizes and seams', { ...affixed, prefixFontSize: 16, suffixFontSize: 14, prefixSpacing: 4, suffixSpacing: 6 }],

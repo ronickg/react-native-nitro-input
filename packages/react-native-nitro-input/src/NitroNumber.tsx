@@ -197,12 +197,13 @@ export interface NitroNumberProps extends Omit<ViewProps, 'children'> {
    * Hides the amount, for a "hide my balance" switch: four dots stand in for
    * the sign, the digits and the separators ("$••••"), always as many, so
    * neither the amount's length nor a change of it shows. A `prefix` and a
-   * `suffix` stay, but for the one compact notation adds (the M of 1.2M).
+   * `suffix` stay, but for the one compact notation adds (the M of 1.2M);
+   * `'all'` hides them as well, and with them the currency ("••••").
    * VoiceOver and TalkBack read the dots; pass an `accessibilityLabel`
    * ("Balance hidden") for words of your own, and leave the amount out of it.
    * Toggling fades between the two over `duration`. Default: `false`.
    */
-  hidden?: boolean
+  hidden?: boolean | 'all'
   /** Color of the glint's core, e.g. your theme's lightest neutral. Defaults to `#D6D9E1` (`#2B2E37` in dark mode). */
   shimmerColor?: ColorValue
   /** Duration of one sweep in ms (linear, repeating). Default: `950`. */
@@ -792,14 +793,14 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
     // The props the size follows: the native view's and the measure's alike.
     const sizing: NitroNumberSizing = {
       value: shownValue,
-      hidden: hidden ?? false,
+      hidden: !!hidden,
       fractionDigits: fractionDigits ?? figure?.fractionDigits ?? 0,
       minimumIntegerDigits: minimumIntegerDigits ?? derived?.minimumIntegerDigits ?? 1,
       groupingSeparator: groupingSeparator ?? derived?.groupingSeparator ?? '',
       decimalSeparator: decimalSeparator ?? derived?.decimalSeparator ?? '.',
       // A compact figure's own affix gives its size away (the M of 1.2M).
-      prefix: prefix ?? (hidden ? undefined : compact?.prefix) ?? derived?.prefix ?? '',
-      suffix: suffix ?? (hidden ? undefined : compact?.suffix) ?? derived?.suffix ?? '',
+      prefix: hidden === 'all' ? '' : prefix ?? (hidden ? undefined : compact?.prefix) ?? derived?.prefix ?? '',
+      suffix: hidden === 'all' ? '' : suffix ?? (hidden ? undefined : compact?.suffix) ?? derived?.suffix ?? '',
       signDisplay: signDisplay ?? derived?.signDisplay ?? 'auto',
       plusSign: plusSign ?? derived?.plusSign ?? '+',
       minusSign: minusSign ?? derived?.minusSign ?? '-',
