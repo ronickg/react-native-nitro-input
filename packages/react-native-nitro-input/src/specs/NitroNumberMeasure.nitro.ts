@@ -35,7 +35,7 @@ export interface NitroNumberSizing {
   rightToLeft?: boolean
 }
 
-/** A size in points (iOS) or dp (Android). */
+/** A size in points (iOS) or dp (Android), its width not rounded: `NitroNumber` rounds it up to the pixel. */
 export interface NitroNumberSize {
   width: number
   height: number

@@ -250,7 +250,7 @@ final class HybridNitroNumberMeasure: HybridNitroNumberMeasureSpec {
     engine.setFormat(Int32(format.fractionDigits), Int32(format.minimumIntegerDigits))
     engine.animateTo(sizing.value, 0)
     let width = settledWidth(format: format, fonts: fonts, rtl: sizing.rightToLeft ?? false)
-    return NitroNumberSize(width: Double(ceil(width)), height: Double(fonts.lineHeight))
+    return NitroNumberSize(width: Double(width), height: Double(fonts.lineHeight))
   }
 
   private func fonts(for typography: NitroNumberView.Typography) -> NumberFonts {

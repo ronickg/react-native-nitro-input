@@ -1292,7 +1292,8 @@ final class NitroNumberView: UIView {
     var scale: CGFloat = 1
     if typography.adjustsFontSizeToFit, bounds.width > 0 {
       let box = boxToFit(contentWidth: contentWidth)
-      if contentWidth > box {
+      // The box came through layout in single precision: a hair short is no reason to shrink.
+      if contentWidth > box + 0.01 {
         scale = max(min(1, typography.minimumFontScale), box / contentWidth)
       }
       fittedBox = box
@@ -1744,7 +1745,10 @@ final class NitroNumberView: UIView {
   private func reportIntrinsicSize() {
     // The reported size is always the full-size one: with shrink-to-fit the view
     // keeps its height and the scaled number is centred inside it when drawing.
-    let size = CGSize(width: ceil(settledWidth()), height: fonts.lineHeight)
+    // Up to the pixel, as `NitroNumber` rounds the measured one (`pixelSize`): a
+    // change within one moves no box, and there is no layout to wait for.
+    let scale = fonts.renderScale
+    let size = CGSize(width: ceil(settledWidth() * scale - 0.01) / scale, height: fonts.lineHeight)
     guard abs(size.width - lastReportedSize.width) > 0.01 || abs(size.height - lastReportedSize.height) > 0.01 else { return }
     // Reported as the change sets off, wider or narrower, so what stands beside
     // the figure moves with it; the view is not clipped while its digits open or

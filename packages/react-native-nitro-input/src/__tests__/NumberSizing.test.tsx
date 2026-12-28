@@ -4,6 +4,7 @@
  * (That the two agree on a device is `example/__tests__/nitro-number-sizing`.)
  */
 import React, { Profiler } from 'react'
+import { PixelRatio } from 'react-native'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 
 // `mock`-prefixed so the hoisted factory below may close over it.
@@ -71,6 +72,26 @@ describe('the size before the view reports', () => {
     // Back to the measured size is a change like any other.
     report(renderer, 87, 29)
     expect(sizeStyle(renderer)).toEqual({ width: 87, height: 29 })
+  })
+
+  it('is rounded up to the pixel, measured and reported alike', () => {
+    const ratio = jest.spyOn(PixelRatio, 'get').mockReturnValue(3)
+    let commits = 0
+    mockMeasure.mockImplementation(() => ({ width: 87.1, height: 29 }))
+    const renderer = render(
+      <Profiler id="number" onRender={() => void commits++}>
+        <NitroNumber value={12} />
+      </Profiler>
+    )
+    expect(sizeStyle(renderer)).toEqual({ width: 262 / 3, height: 29 })
+    // The view adds the same widths up in its own order: a hair apart is the same pixel.
+    const mounted = commits
+    report(renderer, 87.1000001, 29)
+    expect(commits).toBe(mounted)
+    // Just past a whole pixel is that pixel, not the next.
+    report(renderer, 90.0000001, 29)
+    expect(sizeStyle(renderer)).toEqual({ width: 90, height: 29 })
+    ratio.mockRestore()
   })
 
   it('is measured again when the width can change, and only then', () => {

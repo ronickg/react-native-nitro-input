@@ -1372,7 +1372,8 @@ class NitroNumberView(context: Context) : View(context) {
     var scale = 1f
     if (typography.adjustsFontSizeToFit && width > 0) {
       val box = boxToFit(contentWidth)
-      if (contentWidth > box) scale = max(min(1f, typography.minimumFontScale), box / contentWidth)
+      // Rounded to the pixel, the box may be a hair short: no reason to shrink.
+      if (contentWidth > box + 0.02f) scale = max(min(1f, typography.minimumFontScale), box / contentWidth)
       fittedBox = box
     }
     drawnContent = contentWidth
@@ -1783,7 +1784,9 @@ class NitroNumberView(context: Context) : View(context) {
     sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
     // The reported size is always the full-size one: with shrink-to-fit the view
     // keeps its height and the scaled number is centred inside it when drawing.
-    val widthDp = ceil(settledWidth() / density)
+    // Up to the pixel, as `NitroNumber` rounds the measured one (`pixelSize`): a
+    // change within one moves no box, and there is no layout to wait for.
+    val widthDp = ceil(settledWidth() - 0.01f) / density
     val heightDp = ceil(fonts.lineHeight / density)
     if (abs(widthDp - lastReportedWidth) <= 0.01f && abs(heightDp - lastReportedHeight) <= 0.01f) return
     // Reported as the change sets off, wider or narrower, so what stands beside

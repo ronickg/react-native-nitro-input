@@ -8,7 +8,8 @@
 - **`NitroNumber` lays out at its real size from the first frame.** Its first
   layout had no width until the view reported one a commit later, so whatever
   sat next to it moved into place after it appeared. It is now measured
-  before its view exists, as `NitroInput` already is.
+  before its view exists, as `NitroInput` already is. The width is rounded up
+  to the pixel, as a `Text`'s is, and no longer to the point.
 - **`NitroNumber` narrows as the change starts, not after it.** A number that
   lost digits kept its old width until the roll had finished, so whatever sat
   next to it moved about half a second late, once the digits stood still. It

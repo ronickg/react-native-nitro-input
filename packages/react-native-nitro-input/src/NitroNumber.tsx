@@ -7,6 +7,7 @@ import React, {
 } from 'react'
 import {
   I18nManager,
+  PixelRatio,
   StyleSheet,
   type ColorValue,
   type TextStyle,
@@ -395,6 +396,19 @@ interface ReportedSize extends Size {
 const EMPTY: number[] = []
 const EMPTY_STRINGS: string[] = []
 
+/**
+ * Rounded up to the pixel, as `Text` is. To the point, up to three pixels were
+ * left over, and until its first change of width a number cannot tell which
+ * side of it they belong: it stood that far off its edge. The hundredth of a
+ * pixel is for a sum that lands just past a whole one. The views round their
+ * reports the same way; a report goes through here too, as it may have been
+ * single precision.
+ */
+function pixelSize({ width, height }: Size): Size {
+  const scale = PixelRatio.get()
+  return { width: Math.ceil(width * scale - 0.01) / scale, height }
+}
+
 // One per app, made on first use. `null` when the native side has none (an
 // app built against an older version, or a test without native modules): the
 // number then takes its size from the view's first report, as it used to.
@@ -410,7 +424,7 @@ function measureSizing(sizing: NitroNumberSizing): Size | null {
   }
   if (measurer === null) return null
   try {
-    return measurer.measure(sizing)
+    return pixelSize(measurer.measure(sizing))
   } catch {
     return null
   }
@@ -508,7 +522,7 @@ function sizeInForce(measured: Size | null, reported: ReportedSize | null): Size
 }
 
 function applySize(self: NumberSelf, width: number, height: number) {
-  const size = { width, height }
+  const size = pixelSize({ width, height })
   const measured = self.measuredRef.current
   // The report of the props before these, overtaken by them on its way: the view has these by now.
   if (

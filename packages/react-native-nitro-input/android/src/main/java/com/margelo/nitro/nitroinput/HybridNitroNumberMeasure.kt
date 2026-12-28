@@ -49,7 +49,7 @@ class HybridNitroNumberMeasure : HybridNitroNumberMeasureSpec() {
     engine.setFormat(format.fractionDigits, format.minimumIntegerDigits)
     engine.animateTo(sizing.value, 0.0)
     val width = NumberLayout.settledWidth(engine, format, fonts, sizing.rightToLeft ?: false)
-    return NitroNumberSize(ceil(width / density).toDouble(), ceil(fonts.lineHeight / density).toDouble())
+    return NitroNumberSize((width / density).toDouble(), ceil(fonts.lineHeight / density).toDouble())
   }
 
   private companion object {
