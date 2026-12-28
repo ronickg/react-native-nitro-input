@@ -21,6 +21,7 @@ private typealias RollingEngine = margelo.nitro.nitroinput.RollingEngine
 /// `HybridNitroNumberView` and `NitroNumberSizing` give them, so one mapping
 /// serves the view and the measure that runs before it exists.
 protocol NumberSizingProps {
+  var hidden: Bool? { get }
   var fractionDigits: Double? { get }
   var minimumIntegerDigits: Double? { get }
   var groupingSeparator: String? { get }
@@ -53,6 +54,7 @@ enum NumberMapping {
   /// The format, but for `digitMax`, which only a moving wheel reads.
   static func format(_ p: some NumberSizingProps) -> NitroNumberView.Format {
     var format = NitroNumberView.Format()
+    format.hidden = p.hidden ?? false
     format.fractionDigits = clampInt(p.fractionDigits, 0, 9, fallback: 0)
     format.minimumIntegerDigits = clampInt(p.minimumIntegerDigits, 1, 15, fallback: 1)
     format.groupingSeparator = p.groupingSeparator ?? ""
@@ -114,6 +116,10 @@ enum NumberMapping {
 /// its lock.
 class NumberFonts {
   typealias GlyphRole = NitroNumberView.GlyphRole
+
+  /// Drawn, and read aloud, for the sign, the digits and the separators of a
+  /// hidden figure: always as many, so not even its length shows.
+  static let hiddenText = "••••"
 
   let digit: UIFont
   let prefix: UIFont
@@ -270,7 +276,7 @@ final class HybridNitroNumberMeasure: HybridNitroNumberMeasureSpec {
       roles.append(role)
     }
 
-    let sign = engine.settledNegative() ? (engine.signPositive() ? format.plusSign : format.minusSign) : ""
+    let sign = !format.hidden && engine.settledNegative() ? (engine.signPositive() ? format.plusSign : format.minusSign) : ""
     if rtl {
       let suffix = NitroNumberView.splitAffix(format.suffix, spaceAtEnd: false)
       add(suffix.ink, .suffix)
@@ -280,7 +286,9 @@ final class HybridNitroNumberMeasure: HybridNitroNumberMeasureSpec {
       add(format.prefix, .prefix)
     }
     let fd = format.fractionDigits
-    for power in stride(from: Int(engine.settledPowerCount()) - 1, through: 0, by: -1) {
+    if format.hidden { add(NumberFonts.hiddenText, .digit) }
+    let count = format.hidden ? 0 : Int(engine.settledPowerCount())
+    for power in stride(from: count - 1, through: 0, by: -1) {
       let role: NumberFonts.GlyphRole = power < fd ? .fraction : .digit
       let digit = max(0, min(9, Int(engine.targetDigit(Int32(power)))))
       widths.append(fonts.proportional ? fonts.digitWidths(for: role)[digit] : fonts.digitWidth(for: role))

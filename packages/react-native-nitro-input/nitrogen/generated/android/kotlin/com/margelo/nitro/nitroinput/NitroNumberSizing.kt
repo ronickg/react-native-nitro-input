@@ -23,6 +23,9 @@ data class NitroNumberSizing(
   val value: Double,
   @DoNotStrip
   @Keep
+  val hidden: Boolean?,
+  @DoNotStrip
+  @Keep
   val fractionDigits: Double?,
   @DoNotStrip
   @Keep
@@ -100,6 +103,7 @@ data class NitroNumberSizing(
     if (this === other) return true
     if (other !is NitroNumberSizing) return false
     return Objects.deepEquals(this.value, other.value)
+      && Objects.deepEquals(this.hidden, other.hidden)
       && Objects.deepEquals(this.fractionDigits, other.fractionDigits)
       && Objects.deepEquals(this.minimumIntegerDigits, other.minimumIntegerDigits)
       && Objects.deepEquals(this.groupingSeparator, other.groupingSeparator)
@@ -129,6 +133,7 @@ data class NitroNumberSizing(
   override fun hashCode(): Int {
     return arrayOf<Any?>(
       value,
+      hidden,
       fractionDigits,
       minimumIntegerDigits,
       groupingSeparator,
@@ -164,8 +169,8 @@ data class NitroNumberSizing(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(value: Double, fractionDigits: Double?, minimumIntegerDigits: Double?, groupingSeparator: String?, decimalSeparator: String?, prefix: String?, suffix: String?, signDisplay: NitroNumberSignDisplay?, plusSign: String?, minusSign: String?, digitGlyphs: Array<String>?, groupingSizes: DoubleArray?, textSize: Double?, prefixFontSize: Double?, suffixFontSize: Double?, fractionFontSize: Double?, textWeight: Double?, textFamily: String?, textLetterSpacing: Double?, prefixSpacing: Double?, suffixSpacing: Double?, tabularNums: Boolean?, allowFontScaling: Boolean?, maxFontSizeMultiplier: Double?, rightToLeft: Boolean?): NitroNumberSizing {
-      return NitroNumberSizing(value, fractionDigits, minimumIntegerDigits, groupingSeparator, decimalSeparator, prefix, suffix, signDisplay, plusSign, minusSign, digitGlyphs, groupingSizes, textSize, prefixFontSize, suffixFontSize, fractionFontSize, textWeight, textFamily, textLetterSpacing, prefixSpacing, suffixSpacing, tabularNums, allowFontScaling, maxFontSizeMultiplier, rightToLeft)
+    private fun fromCpp(value: Double, hidden: Boolean?, fractionDigits: Double?, minimumIntegerDigits: Double?, groupingSeparator: String?, decimalSeparator: String?, prefix: String?, suffix: String?, signDisplay: NitroNumberSignDisplay?, plusSign: String?, minusSign: String?, digitGlyphs: Array<String>?, groupingSizes: DoubleArray?, textSize: Double?, prefixFontSize: Double?, suffixFontSize: Double?, fractionFontSize: Double?, textWeight: Double?, textFamily: String?, textLetterSpacing: Double?, prefixSpacing: Double?, suffixSpacing: Double?, tabularNums: Boolean?, allowFontScaling: Boolean?, maxFontSizeMultiplier: Double?, rightToLeft: Boolean?): NitroNumberSizing {
+      return NitroNumberSizing(value, hidden, fractionDigits, minimumIntegerDigits, groupingSeparator, decimalSeparator, prefix, suffix, signDisplay, plusSign, minusSign, digitGlyphs, groupingSizes, textSize, prefixFontSize, suffixFontSize, fractionFontSize, textWeight, textFamily, textLetterSpacing, prefixSpacing, suffixSpacing, tabularNums, allowFontScaling, maxFontSizeMultiplier, rightToLeft)
     }
   }
 }

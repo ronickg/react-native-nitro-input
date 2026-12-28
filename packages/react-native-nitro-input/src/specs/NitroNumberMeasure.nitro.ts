@@ -8,6 +8,7 @@ import type { NitroNumberSignDisplay } from './NitroNumber.nitro'
  */
 export interface NitroNumberSizing {
   value: number
+  hidden?: boolean
   fractionDigits?: number
   minimumIntegerDigits?: number
   groupingSeparator?: string

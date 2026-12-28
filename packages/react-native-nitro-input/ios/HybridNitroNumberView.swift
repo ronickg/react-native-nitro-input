@@ -83,6 +83,7 @@ final class HybridNitroNumberView: HybridNitroNumberViewSpec, RecyclableView {
   var onRevealEnd: (() -> Void)?
   var onRevealMilestone: ((Double, Double) -> Void)?
   var loading: Bool? { didSet { markConfigDirty() } }
+  var hidden: Bool? { didSet { markConfigDirty() } }
   var shimmerColor: Double? { didSet { markConfigDirty() } }
   var shimmerDuration: Double? { didSet { markConfigDirty() } }
   var shimmerAngle: Double? { didSet { markConfigDirty() } }
@@ -249,6 +250,7 @@ final class HybridNitroNumberView: HybridNitroNumberViewSpec, RecyclableView {
     onRevealMilestone = nil
     appliedReveal = nil
     loading = nil
+    hidden = nil
     shimmerColor = nil
     shimmerDuration = nil
     shimmerAngle = nil

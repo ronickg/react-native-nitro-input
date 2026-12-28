@@ -742,7 +742,14 @@ a fraction of the size, rung out like the reveal's landing pop.
 
 A view that sizes itself grows and shrinks from whichever edge its parent
 holds it by (`textAlign="auto"`): at the end of a row it grows to the left, in
-a centred column from its middle.
+a centred column from its middle. The view takes its new width in one step, as
+the digits set off, and its digits open or close over `duration` on `easing`.
+Give what stands beside it a layout animation with the same two and it stays by
+the digits: for the default roll,
+`layout={LinearTransition.duration(500).easing(Easing.inOut(Easing.cubic))}`
+with Reanimated. Where several numbers share a centred
+line, wrap each in a view with that layout animation too, as one of them
+changing moves the others.
 
 Switching currency is a change like any other: set the new `prefix`, `suffix`,
 separators and `fractionDigits` with the new `value` and it plays as one
@@ -898,6 +905,7 @@ import { NitroTime } from 'react-native-nitro-input'
 | `onRevealMilestone` | `(index, value) => void` | – | The count reached a milestone. |
 | `onRevealEnd` | `() => void` | – | The reveal landed (pop rung out). |
 | `loading` | `boolean` | `false` | "Shine" glint: a slanted, text-wide band sweeps through the ink; cross-fades on toggle. |
+| `hidden` | `boolean` | `false` | Hides the amount: four dots for the sign, digits and separators (`$••••`), whatever its length; fades on toggle. |
 | `shimmerColor` | `ColorValue` | light neutral | Color of the glint's core (`#D6D9E1`, `#2B2E37` in dark mode). |
 | `shimmerDuration` | `number` | `950` | ms per sweep (linear, repeating). |
 | `shimmerAngle` | `number` | `31` | The band's slant in degrees (0 upright). |
@@ -917,7 +925,7 @@ import { NitroTime } from 'react-native-nitro-input'
 | `fractionAlign` | `'baseline' \| 'center' \| 'top' \| 'bottom'` | `'baseline'` | `'top'`: superscript cents. |
 | `format` | `NumberFormat` | none | The number follows it: prefix and suffix, separators and group sizes, minimum integer digits, sign display, native digits, and per value the digits it prints (its `roundingMode`, its `trailingZeroDisplay`); a compact format rolls its figure and swaps its suffix ("950" → "1.5K"). The individual props override it. |
 | `tabularNums` | boolean | `true` | `false` lays each digit out at its own width (proportional figures); a changing column eases once from the old digit's width to the new one's. |
-| `adjustsFontSizeToFit` | `boolean` | `false` | Shrink the whole number to fit the view's fixed `width`; the view keeps its full height. |
+| `adjustsFontSizeToFit` | `boolean` | `false` | Shrink the whole number to fit a `width`, a `maxWidth` or the room `flexShrink: 1` leaves it; the view keeps its full height. |
 | `minimumFontScale` | `number` | `0.5` | Lower bound for `adjustsFontSizeToFit`. |
 | `allowFontScaling` | `boolean` | `false` | Follow the system text size like `Text` (off by default so amounts keep their design size). |
 | `maxFontSizeMultiplier` | `number` | `0` | Cap for `allowFontScaling`; `0` = no cap. |
@@ -998,6 +1006,8 @@ render correctly, but they are laid out character by character.
 - VoiceOver / TalkBack read the formatted amount (prefix, sign, grouped digits,
   suffix, e.g. `$1,234.50 USD`), updated whenever the value changes; while
   `loading` the element is announced as loading.
+- While `hidden` they read the dots in the amount's place. An
+  `accessibilityLabel` of yours is read as it is, so keep the amount out of it.
 - Reduce Motion (iOS) and "Remove animations" / animator scale 0 (Android)
   snap to the new value instead of rolling, and freeze the loading glint.
 - The view implements Nitro's `RecyclableView`, so Fabric reuses instances in
@@ -1022,16 +1032,18 @@ render correctly, but they are laid out character by character.
 - `jumpTo` / `animateTo` coalesce: only the newest value per main-thread turn
   is applied, so pushing a value every frame into many views never builds a
   backlog of main-thread dispatches.
-- A number is measured while it renders, before its view exists, so its first
-  frame is laid out at its real size, as a `Text`'s is.
-- The only JS round trip is auto-sizing: when the digit count changes the view
-  reports its new intrinsic size and React applies it. Give the view a fixed
+- A number is measured while it renders, so its first frame is laid out at its
+  real size, and a new `value` brings its width in the same commit, as a
+  `Text`'s does. With tabular digits only a change of the digit count or the
+  sign measures again.
+- The only JS round trip is auto-sizing a value driven through the handle
+  (`animateTo`, `jumpTo`): when the digit count changes the
+  view reports its new intrinsic size and React applies it. Give the view a fixed
   `width` (recommended for amounts anyway) and nothing depends on JS at all;
   in auto-size mode the view is not clipped, so a late size update never cuts
-  a digit off. A size that grows is reported at once; a size that shrinks is
-  reported when the roll has finished, so the box never squeezes digits that
-  are still on their way out (the first time, the box gives
-  up 2 points at once: the edge that stays put is the one the digits close to).
+  a digit off. A new size is reported as the change sets off, so what stands
+  beside the number moves with it, and digits on their way out close over the
+  narrower box. `adjustsFontSizeToFit` scales in step with them.
 
 ## How NitroNumber works
 

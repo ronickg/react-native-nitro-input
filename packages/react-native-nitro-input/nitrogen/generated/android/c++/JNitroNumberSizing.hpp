@@ -37,6 +37,8 @@ namespace margelo::nitro::nitroinput {
       static const auto clazz = javaClassStatic();
       static const auto fieldValue = clazz->getField<double>("value");
       double value = this->getFieldValue(fieldValue);
+      static const auto fieldHidden = clazz->getField<jni::JBoolean>("hidden");
+      jni::local_ref<jni::JBoolean> hidden = this->getFieldValue(fieldHidden);
       static const auto fieldFractionDigits = clazz->getField<jni::JDouble>("fractionDigits");
       jni::local_ref<jni::JDouble> fractionDigits = this->getFieldValue(fieldFractionDigits);
       static const auto fieldMinimumIntegerDigits = clazz->getField<jni::JDouble>("minimumIntegerDigits");
@@ -87,6 +89,7 @@ namespace margelo::nitro::nitroinput {
       jni::local_ref<jni::JBoolean> rightToLeft = this->getFieldValue(fieldRightToLeft);
       return NitroNumberSizing(
         value,
+        hidden != nullptr ? std::make_optional(static_cast<bool>(hidden->value())) : std::nullopt,
         fractionDigits != nullptr ? std::make_optional(fractionDigits->value()) : std::nullopt,
         minimumIntegerDigits != nullptr ? std::make_optional(minimumIntegerDigits->value()) : std::nullopt,
         groupingSeparator != nullptr ? std::make_optional(groupingSeparator->toStdString()) : std::nullopt,
@@ -134,12 +137,13 @@ namespace margelo::nitro::nitroinput {
      */
     [[maybe_unused]]
     static jni::local_ref<JNitroNumberSizing::javaobject> fromCpp(const NitroNumberSizing& value) {
-      using JSignature = JNitroNumberSizing(double, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<JNitroNumberSignDisplay>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<jni::JString>>, jni::alias_ref<jni::JArrayDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JBoolean>);
+      using JSignature = JNitroNumberSizing(double, jni::alias_ref<jni::JBoolean>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<JNitroNumberSignDisplay>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<jni::JString>>, jni::alias_ref<jni::JArrayDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JBoolean>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
         clazz,
         value.value,
+        value.hidden.has_value() ? jni::JBoolean::valueOf(value.hidden.value()) : nullptr,
         value.fractionDigits.has_value() ? jni::JDouble::valueOf(value.fractionDigits.value()) : nullptr,
         value.minimumIntegerDigits.has_value() ? jni::JDouble::valueOf(value.minimumIntegerDigits.value()) : nullptr,
         value.groupingSeparator.has_value() ? jni::make_jstring(value.groupingSeparator.value()) : nullptr,

@@ -66,6 +66,8 @@ namespace margelo::nitro::nitroinput {
       prototype.registerHybridSetter("revealMilestoneHold", &HybridNitroNumberViewSpec::setRevealMilestoneHold);
       prototype.registerHybridGetter("loading", &HybridNitroNumberViewSpec::getLoading);
       prototype.registerHybridSetter("loading", &HybridNitroNumberViewSpec::setLoading);
+      prototype.registerHybridGetter("hidden", &HybridNitroNumberViewSpec::getHidden);
+      prototype.registerHybridSetter("hidden", &HybridNitroNumberViewSpec::setHidden);
       prototype.registerHybridGetter("shimmerColor", &HybridNitroNumberViewSpec::getShimmerColor);
       prototype.registerHybridSetter("shimmerColor", &HybridNitroNumberViewSpec::setShimmerColor);
       prototype.registerHybridGetter("shimmerDuration", &HybridNitroNumberViewSpec::getShimmerDuration);

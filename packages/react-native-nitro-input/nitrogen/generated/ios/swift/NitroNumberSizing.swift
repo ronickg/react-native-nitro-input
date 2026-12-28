@@ -18,8 +18,14 @@ public extension NitroNumberSizing {
   /**
    * Create a new instance of `NitroNumberSizing`.
    */
-  init(value: Double, fractionDigits: Double?, minimumIntegerDigits: Double?, groupingSeparator: String?, decimalSeparator: String?, prefix: String?, suffix: String?, signDisplay: NitroNumberSignDisplay?, plusSign: String?, minusSign: String?, digitGlyphs: [String]?, groupingSizes: [Double]?, textSize: Double?, prefixFontSize: Double?, suffixFontSize: Double?, fractionFontSize: Double?, textWeight: Double?, textFamily: String?, textLetterSpacing: Double?, prefixSpacing: Double?, suffixSpacing: Double?, tabularNums: Bool?, allowFontScaling: Bool?, maxFontSizeMultiplier: Double?, rightToLeft: Bool?) {
-    self.init(value, { () -> bridge.std__optional_double_ in
+  init(value: Double, hidden: Bool?, fractionDigits: Double?, minimumIntegerDigits: Double?, groupingSeparator: String?, decimalSeparator: String?, prefix: String?, suffix: String?, signDisplay: NitroNumberSignDisplay?, plusSign: String?, minusSign: String?, digitGlyphs: [String]?, groupingSizes: [Double]?, textSize: Double?, prefixFontSize: Double?, suffixFontSize: Double?, fractionFontSize: Double?, textWeight: Double?, textFamily: String?, textLetterSpacing: Double?, prefixSpacing: Double?, suffixSpacing: Double?, tabularNums: Bool?, allowFontScaling: Bool?, maxFontSizeMultiplier: Double?, rightToLeft: Bool?) {
+    self.init(value, { () -> bridge.std__optional_bool_ in
+      if let __unwrappedValue = hidden {
+        return bridge.create_std__optional_bool_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_double_ in
       if let __unwrappedValue = fractionDigits {
         return bridge.create_std__optional_double_(__unwrappedValue)
       } else {
@@ -181,6 +187,18 @@ public extension NitroNumberSizing {
   @inline(__always)
   var value: Double {
     return self.__value
+  }
+  
+  @inline(__always)
+  var hidden: Bool? {
+    return { () -> Bool? in
+      if bridge.has_value_std__optional_bool_(self.__hidden) {
+        let __unwrapped = bridge.get_std__optional_bool_(self.__hidden)
+        return __unwrapped
+      } else {
+        return nil
+      }
+    }()
   }
   
   @inline(__always)

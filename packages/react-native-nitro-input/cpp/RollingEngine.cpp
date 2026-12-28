@@ -1179,12 +1179,14 @@ bool RollingEngine::tick(double now) {
   }
   applyEffects(now);
   applyText(now);
+  applyHidden(now);
   return needsFrames();
 }
 
 bool RollingEngine::needsFrames() const {
   const bool sweeping = loadingProgress_ > 0 && !reduceMotion_;
-  return transition_.active || reveal_.active || loadingFadeActive_ || sweeping || effectsActive_ || textActive_;
+  return transition_.active || reveal_.active || loadingFadeActive_ || sweeping || effectsActive_ || textActive_ ||
+         hideStart_ >= 0;
 }
 
 void RollingEngine::changeText(int slot, double now) {
@@ -1224,11 +1226,48 @@ void RollingEngine::applyText(double now) {
     }
     t.active = true;
     t.grow = damped(local, 1.0, kNumericGrowSettle * d);
+    t.width = widthClock(local);
     t.focus = std::min(1.0, damped(local, kNumericFocusZeta, kNumericFocusSettle * d));
     t.blurOut = damped(local, 1.0, kNumericBlurOutSettle * d);
     any = true;
   }
   textActive_ = any;
+}
+
+void RollingEngine::setHidden(bool hidden, double now) {
+  if (hidden == hidden_) {
+    return;
+  }
+  hidden_ = hidden;
+  if (!hasShownValue_ || duration_ <= 0 || reduceMotion_) {
+    hiddenFactor_ = hidden ? 1 : 0;
+    hideStart_ = -1;
+    return;
+  }
+  hideFrom_ = hiddenFactor_;
+  hideStart_ = now;
+}
+
+void RollingEngine::applyHidden(double now) {
+  if (hideStart_ < 0) {
+    return;
+  }
+  const double to = hidden_ ? 1 : 0;
+  const double local = now - hideStart_;
+  if (local >= duration_) {
+    hiddenFactor_ = to;
+    hideStart_ = -1;
+    return;
+  }
+  hiddenFactor_ = hideFrom_ + (to - hideFrom_) * widthClock(local);
+}
+
+double RollingEngine::hidingFigureOpacity() const {
+  return clamp01(1 - hiddenFactor_ / 0.5);
+}
+
+double RollingEngine::hiddenTextOpacity() const {
+  return clamp01((hiddenFactor_ - 0.3) / 0.7);
 }
 
 bool RollingEngine::isRolling() const {
@@ -1322,6 +1361,13 @@ double RollingEngine::damped(double t, double zeta, double settle) {
   return 1 - std::exp(-k * t) * (std::cos(wd * t) + (k / wd) * std::sin(wd * t));
 }
 
+double RollingEngine::widthClock(double local) const {
+  if (duration_ <= 0) {
+    return 1;
+  }
+  return clamp01(transitionStyle_ == 1 ? damped(local, 1.0, kNumericGrowSettle * duration_) : ease(clamp01(local / duration_)));
+}
+
 int RollingEngine::targetDigit(int power) const {
   return target_.digit(power);
 }
@@ -1353,6 +1399,10 @@ void RollingEngine::reset() {
     textChanges_[i] = TextChange{};
   }
   textActive_ = false;
+  hidden_ = false;
+  hiddenFactor_ = 0;
+  hideFrom_ = 0;
+  hideStart_ = -1;
   revealDuration_ = 2.2;
   revealBounce_ = 0.12;
   revealStyle_ = 0;

@@ -37,7 +37,7 @@ describe('NitroNumber', () => {
     expect(state.current?.height ?? 0).toBeGreaterThan(0)
   })
 
-  it('widens as soon as a digit appears and narrows only once the roll has finished', async () => {
+  it('widens and narrows as the change sets off', async () => {
     const ref = createRef<NitroNumberHandle>()
     const { state, onLayout } = layoutOf()
     const { rerender } = await render(<NitroNumber ref={ref} value={999} duration={200} style={content} onLayout={onLayout} />)
@@ -50,9 +50,8 @@ describe('NitroNumber', () => {
     await waitFor(() => expect(state.current!.width).toBeGreaterThan(threeDigits))
     const sevenDigits = state.current!.width
 
-    await rerender(<NitroNumber ref={ref} value={5} duration={200} style={content} onLayout={onLayout} />)
-    await waitFor(() => expect(ref.current?.getValue()).toBe(5))
-    // Shrinking waits for the roll (200 ms) so the digits on their way out are not squeezed.
+    // Narrower at once too: well before a roll this long has finished.
+    await rerender(<NitroNumber ref={ref} value={5} duration={8000} style={content} onLayout={onLayout} />)
     await waitFor(() => expect(state.current!.width).toBeLessThan(threeDigits), { timeout: 3000 })
     expect(state.current!.width).toBeLessThan(sevenDigits)
   })

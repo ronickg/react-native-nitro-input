@@ -9,6 +9,27 @@
   layout had no width until the view reported one a commit later, so whatever
   sat next to it moved into place after it appeared. It is now measured
   before its view exists, as `NitroInput` already is.
+- **`NitroNumber` narrows as the change starts, not after it.** A number that
+  lost digits kept its old width until the roll had finished, so whatever sat
+  next to it moved about half a second late, once the digits stood still. It
+  now takes the new width in the commit that brings the value, as a `Text`
+  does; growing, it used to come a round trip later.
+- **`adjustsFontSizeToFit` scales with the change.** In a box that is only
+  limited (`maxWidth`, `flexShrink`) a shorter amount used to stay small in the
+  old width until the roll was over, then snap to its size. The box now takes
+  the new width at once and the scale follows the digits.
+- **`NitroNumber`'s width follows one curve,** its `duration` and `easing`. A
+  currency symbol being swapped used to open on a spring of its own beside the
+  digits. A layout animation with the same two now keeps a neighbour right by
+  the digits.
+- **Numbers that share a centred line no longer hop** when several of them
+  change width together: each keeps to the point of its box that stayed put,
+  not only to an edge or the middle.
+- **`NitroNumber` gets `hidden`,** for a "hide my balance" switch. Four dots
+  stand in for the sign, the digits and the separators (`$••••`), always as
+  many, so neither the amount's length nor a change of it shows, and
+  VoiceOver and TalkBack read the dots instead of the amount. Toggling it
+  fades between the two.
 
 ## 0.4.6
 

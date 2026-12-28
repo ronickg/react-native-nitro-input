@@ -127,6 +127,8 @@ class HybridNitroNumberView(private val context: ThemedReactContext) : HybridNit
   override var onRevealMilestone: ((index: Double, value: Double) -> Unit)? = null
   override var loading: Boolean? = null
     set(v) { field = v; markConfigDirty() }
+  override var hidden: Boolean? = null
+    set(v) { field = v; markConfigDirty() }
   override var shimmerColor: Double? = null
     set(v) { field = v; markConfigDirty() }
   override var shimmerDuration: Double? = null
@@ -376,6 +378,7 @@ class HybridNitroNumberView(private val context: ThemedReactContext) : HybridNit
     onRevealMilestone = null
     appliedReveal = null
     loading = null
+    hidden = null
     shimmerColor = null
     shimmerDuration = null
     shimmerAngle = null

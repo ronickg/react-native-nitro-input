@@ -269,6 +269,13 @@ namespace margelo::nitro::nitroinput {
     inline void setLoading(std::optional<bool> loading) noexcept override {
       _swiftPart.setLoading(loading);
     }
+    inline std::optional<bool> getHidden() noexcept override {
+      auto __result = _swiftPart.getHidden();
+      return __result;
+    }
+    inline void setHidden(std::optional<bool> hidden) noexcept override {
+      _swiftPart.setHidden(hidden);
+    }
     inline std::optional<double> getShimmerColor() noexcept override {
       auto __result = _swiftPart.getShimmerColor();
       return __result;

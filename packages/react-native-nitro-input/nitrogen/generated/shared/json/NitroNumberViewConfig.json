@@ -30,6 +30,7 @@
     "revealMilestones": true,
     "revealMilestoneHold": true,
     "loading": true,
+    "hidden": true,
     "shimmerColor": true,
     "shimmerDuration": true,
     "shimmerAngle": true,

@@ -193,6 +193,16 @@ export interface NitroNumberProps extends Omit<ViewProps, 'children'> {
    * arrives. Default: `false`.
    */
   loading?: boolean
+  /**
+   * Hides the amount, for a "hide my balance" switch: four dots stand in for
+   * the sign, the digits and the separators ("$••••"), always as many, so
+   * neither the amount's length nor a change of it shows. A `prefix` and a
+   * `suffix` stay, but for the one compact notation adds (the M of 1.2M).
+   * VoiceOver and TalkBack read the dots; pass an `accessibilityLabel`
+   * ("Balance hidden") for words of your own, and leave the amount out of it.
+   * Toggling fades between the two over `duration`. Default: `false`.
+   */
+  hidden?: boolean
   /** Color of the glint's core, e.g. your theme's lightest neutral. Defaults to `#D6D9E1` (`#2B2E37` in dark mode). */
   shimmerColor?: ColorValue
   /** Duration of one sweep in ms (linear, repeating). Default: `950`. */
@@ -375,6 +385,11 @@ interface Size {
   height: number
 }
 
+/** A size the view reported, and the measured one that was in force when it did. */
+interface ReportedSize extends Size {
+  against: Size | null
+}
+
 const EMPTY: number[] = []
 const EMPTY_STRINGS: string[] = []
 
@@ -399,13 +414,22 @@ function measureSizing(sizing: NitroNumberSizing): Size | null {
   }
 }
 
+/**
+ * What of the value the width follows. With digits all as wide, only how many
+ * there are and the sign, so a value that ticks measures nothing.
+ */
+function widthKey({ value, tabularNums, fractionDigits }: NitroNumberSizing): number | string {
+  return tabularNums ? `${Math.sign(value)}:${value.toFixed(Math.min(Math.max(fractionDigits ?? 0, 0), 20)).length}` : value
+}
+
 /** What the native callbacks reach: one NitroNumber's refs and state setter. */
 interface NumberSelf {
   nativeRef: React.MutableRefObject<NitroNumberRef | null>
   latestOnNativeRef: React.MutableRefObject<((native: NitroNumberRef) => void) | undefined>
-  setSize: React.Dispatch<React.SetStateAction<Size | null>>
+  setReported: React.Dispatch<React.SetStateAction<ReportedSize | null>>
   measuredRef: React.MutableRefObject<Size | null>
-  reportedRef: React.MutableRefObject<boolean>
+  outdatedRef: React.MutableRefObject<Size | null>
+  shownValueRef: React.MutableRefObject<number>
   latestOnRevealEnd: React.MutableRefObject<(() => void) | undefined>
   latestOnRevealMilestone: React.MutableRefObject<((index: number, milestone: number) => void) | undefined>
   latestOnAnimationStart: React.MutableRefObject<(() => void) | undefined>
@@ -441,7 +465,7 @@ function strongDeref<T extends object>(target: T): Deref<T> {
  * Why. Nitro keeps every callback prop of a view as a JS function held from
  * C++ (in the Fabric props of its shadow node), which Hermes treats as a GC
  * root. A closure written inside the component shares the render's scope,
- * so it reaches the fiber (through `setSize`) and the hybrid view's handle
+ * so it reaches the fiber (through `setReported`) and the hybrid view's handle
  * (through `nativeRef`), and the fiber holds the shadow node that holds the
  * props that hold the closure: a loop through native code that Hermes can
  * never collect. Every unmounted NitroNumber stayed, its fiber subtree, its
@@ -472,14 +496,30 @@ function attachNative(self: NumberSelf, instance: NitroNumberRef) {
   self.latestOnNativeRef.current?.(instance)
 }
 
+function sameSize(a: Size | null, b: Size): boolean {
+  return a !== null && a.width === b.width && a.height === b.height
+}
+
+/** The size to lay out at: the measured one, unless the view has reported another since. */
+function sizeInForce(measured: Size | null, reported: ReportedSize | null): Size | null {
+  return reported !== null && (measured === null || reported.against === measured) ? reported : measured
+}
+
 function applySize(self: NumberSelf, width: number, height: number) {
-  self.reportedRef.current = true
-  self.setSize((previous) => {
-    // Until the first report the number shows the measured size; a report that
-    // matches it leaves `size` as it is, and costs no commit.
-    const shown = previous ?? self.measuredRef.current
-    return shown !== null && shown.width === width && shown.height === height ? previous : { width, height }
-  })
+  const size = { width, height }
+  const measured = self.measuredRef.current
+  // The report of the props before these, overtaken by them on its way: the view has these by now.
+  if (
+    sameSize(self.outdatedRef.current, size) &&
+    !sameSize(measured, size) &&
+    self.nativeRef.current?.value === self.shownValueRef.current
+  ) {
+    return
+  }
+  // A report that matches what is laid out already costs no commit.
+  self.setReported((previous) =>
+    sameSize(sizeInForce(measured, previous), size) ? previous : { ...size, against: measured }
+  )
 }
 
 function fireRevealEnd(self: NumberSelf) {
@@ -548,6 +588,7 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
       onRevealEnd,
       onRevealMilestone,
       loading,
+      hidden,
       shimmerColor,
       shimmerDuration,
       shimmerAngle,
@@ -616,11 +657,13 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
     const latestOnAnimationEnd = useRef(onAnimationEnd)
     latestOnAnimationEnd.current = onAnimationEnd
 
-    const [size, setSize] = useState<Size | null>(null)
-    // The size measured before the view existed (see `measureSizing`), and
-    // whether the view has reported its own since.
+    const [reported, setReported] = useState<ReportedSize | null>(null)
+    // The size measured for the current props and for the ones before them, and
+    // what the last render laid out and showed.
     const measuredRef = useRef<Size | null>(null)
-    const reportedRef = useRef(false)
+    const outdatedRef = useRef<Size | null>(null)
+    const laidOutRef = useRef<Size | null>(null)
+    const shownValueRef = useRef(NaN)
 
     // The native callbacks: wrapped with `callback()` and referentially stable
     // (a new wrapper re-sets the prop every render), and built in module scope
@@ -629,9 +672,10 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
       () => ({
         nativeRef,
         latestOnNativeRef,
-        setSize,
+        setReported,
         measuredRef,
-        reportedRef,
+        outdatedRef,
+        shownValueRef,
         latestOnRevealEnd,
         latestOnRevealMilestone,
         latestOnAnimationStart,
@@ -748,12 +792,14 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
     // The props the size follows: the native view's and the measure's alike.
     const sizing: NitroNumberSizing = {
       value: shownValue,
+      hidden: hidden ?? false,
       fractionDigits: fractionDigits ?? figure?.fractionDigits ?? 0,
       minimumIntegerDigits: minimumIntegerDigits ?? derived?.minimumIntegerDigits ?? 1,
       groupingSeparator: groupingSeparator ?? derived?.groupingSeparator ?? '',
       decimalSeparator: decimalSeparator ?? derived?.decimalSeparator ?? '.',
-      prefix: prefix ?? compact?.prefix ?? derived?.prefix ?? '',
-      suffix: suffix ?? compact?.suffix ?? derived?.suffix ?? '',
+      // A compact figure's own affix gives its size away (the M of 1.2M).
+      prefix: prefix ?? (hidden ? undefined : compact?.prefix) ?? derived?.prefix ?? '',
+      suffix: suffix ?? (hidden ? undefined : compact?.suffix) ?? derived?.suffix ?? '',
       signDisplay: signDisplay ?? derived?.signDisplay ?? 'auto',
       plusSign: plusSign ?? derived?.plusSign ?? '+',
       minusSign: minusSign ?? derived?.minusSign ?? '-',
@@ -773,10 +819,35 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
       maxFontSizeMultiplier: maxFontSizeMultiplier ?? 0,
       rightToLeft,
     }
-    // The view is laid out at its real size in the commit that mounts it, as a
-    // `Text` is; once it has reported a size of its own, that is the one to follow.
-    if (!reportedRef.current) measuredRef.current = measureSizing(sizing)
-    const shownSize = size ?? measuredRef.current
+    // Measured while it renders, so the commit that brings a value brings its
+    // width too, as a `Text`'s does. The view reports a size of its own only
+    // when it shows something else: a value driven through the handle, a font
+    // or a text size the system changed.
+    const { value: _, ...sizedBy } = sizing
+    const measured = useMemo(
+      () => {
+        const native = nativeRef.current
+        // Driven through the handle, it does not show `value`: only it knows its size.
+        if (
+          native !== null &&
+          laidOutRef.current !== null &&
+          shownValueRef.current === shownValue &&
+          native.value !== shownValue
+        ) {
+          return { ...laidOutRef.current }
+        }
+        return measureSizing(sizing)
+      },
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [widthKey(sizing), ...Object.values(sizedBy)]
+    )
+    if (measuredRef.current !== measured) {
+      outdatedRef.current = measuredRef.current
+      measuredRef.current = measured
+    }
+    shownValueRef.current = shownValue
+    const shownSize = sizeInForce(measured, reported)
+    laidOutRef.current = shownSize
     const autoSize = shownSize
       ? { width: shownSize.width, height: shownSize.height }
       : { height: resolvedFontSize * 1.25 }

@@ -78,6 +78,7 @@ namespace margelo::nitro::nitroinput::views {
     nitro::ReactProp<std::optional<std::vector<double>>> revealMilestones;
     nitro::ReactProp<std::optional<double>> revealMilestoneHold;
     nitro::ReactProp<std::optional<bool>> loading;
+    nitro::ReactProp<std::optional<bool>> hidden;
     nitro::ReactProp<std::optional<double>> shimmerColor;
     nitro::ReactProp<std::optional<double>> shimmerDuration;
     nitro::ReactProp<std::optional<double>> shimmerAngle;
@@ -154,6 +155,7 @@ namespace margelo::nitro::nitroinput::views {
              revealMilestones.hasSameValue(other.revealMilestones) &&
              revealMilestoneHold.hasSameValue(other.revealMilestoneHold) &&
              loading.hasSameValue(other.loading) &&
+             hidden.hasSameValue(other.hidden) &&
              shimmerColor.hasSameValue(other.shimmerColor) &&
              shimmerDuration.hasSameValue(other.shimmerDuration) &&
              shimmerAngle.hasSameValue(other.shimmerAngle) &&
@@ -231,6 +233,7 @@ namespace margelo::nitro::nitroinput::views {
              revealMilestones.isProvided() ||
              revealMilestoneHold.isProvided() ||
              loading.isProvided() ||
+             hidden.isProvided() ||
              shimmerColor.isProvided() ||
              shimmerDuration.isProvided() ||
              shimmerAngle.isProvided() ||

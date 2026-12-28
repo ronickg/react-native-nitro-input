@@ -44,6 +44,7 @@ namespace margelo::nitro::nitroinput {
   struct NitroNumberSizing final {
   public:
     double value     SWIFT_PRIVATE;
+    std::optional<bool> hidden     SWIFT_PRIVATE;
     std::optional<double> fractionDigits     SWIFT_PRIVATE;
     std::optional<double> minimumIntegerDigits     SWIFT_PRIVATE;
     std::optional<std::string> groupingSeparator     SWIFT_PRIVATE;
@@ -71,7 +72,7 @@ namespace margelo::nitro::nitroinput {
 
   public:
     NitroNumberSizing() = default;
-    explicit NitroNumberSizing(double value, std::optional<double> fractionDigits, std::optional<double> minimumIntegerDigits, std::optional<std::string> groupingSeparator, std::optional<std::string> decimalSeparator, std::optional<std::string> prefix, std::optional<std::string> suffix, std::optional<NitroNumberSignDisplay> signDisplay, std::optional<std::string> plusSign, std::optional<std::string> minusSign, std::optional<std::vector<std::string>> digitGlyphs, std::optional<std::vector<double>> groupingSizes, std::optional<double> textSize, std::optional<double> prefixFontSize, std::optional<double> suffixFontSize, std::optional<double> fractionFontSize, std::optional<double> textWeight, std::optional<std::string> textFamily, std::optional<double> textLetterSpacing, std::optional<double> prefixSpacing, std::optional<double> suffixSpacing, std::optional<bool> tabularNums, std::optional<bool> allowFontScaling, std::optional<double> maxFontSizeMultiplier, std::optional<bool> rightToLeft): value(value), fractionDigits(fractionDigits), minimumIntegerDigits(minimumIntegerDigits), groupingSeparator(groupingSeparator), decimalSeparator(decimalSeparator), prefix(prefix), suffix(suffix), signDisplay(signDisplay), plusSign(plusSign), minusSign(minusSign), digitGlyphs(digitGlyphs), groupingSizes(groupingSizes), textSize(textSize), prefixFontSize(prefixFontSize), suffixFontSize(suffixFontSize), fractionFontSize(fractionFontSize), textWeight(textWeight), textFamily(textFamily), textLetterSpacing(textLetterSpacing), prefixSpacing(prefixSpacing), suffixSpacing(suffixSpacing), tabularNums(tabularNums), allowFontScaling(allowFontScaling), maxFontSizeMultiplier(maxFontSizeMultiplier), rightToLeft(rightToLeft) {}
+    explicit NitroNumberSizing(double value, std::optional<bool> hidden, std::optional<double> fractionDigits, std::optional<double> minimumIntegerDigits, std::optional<std::string> groupingSeparator, std::optional<std::string> decimalSeparator, std::optional<std::string> prefix, std::optional<std::string> suffix, std::optional<NitroNumberSignDisplay> signDisplay, std::optional<std::string> plusSign, std::optional<std::string> minusSign, std::optional<std::vector<std::string>> digitGlyphs, std::optional<std::vector<double>> groupingSizes, std::optional<double> textSize, std::optional<double> prefixFontSize, std::optional<double> suffixFontSize, std::optional<double> fractionFontSize, std::optional<double> textWeight, std::optional<std::string> textFamily, std::optional<double> textLetterSpacing, std::optional<double> prefixSpacing, std::optional<double> suffixSpacing, std::optional<bool> tabularNums, std::optional<bool> allowFontScaling, std::optional<double> maxFontSizeMultiplier, std::optional<bool> rightToLeft): value(value), hidden(hidden), fractionDigits(fractionDigits), minimumIntegerDigits(minimumIntegerDigits), groupingSeparator(groupingSeparator), decimalSeparator(decimalSeparator), prefix(prefix), suffix(suffix), signDisplay(signDisplay), plusSign(plusSign), minusSign(minusSign), digitGlyphs(digitGlyphs), groupingSizes(groupingSizes), textSize(textSize), prefixFontSize(prefixFontSize), suffixFontSize(suffixFontSize), fractionFontSize(fractionFontSize), textWeight(textWeight), textFamily(textFamily), textLetterSpacing(textLetterSpacing), prefixSpacing(prefixSpacing), suffixSpacing(suffixSpacing), tabularNums(tabularNums), allowFontScaling(allowFontScaling), maxFontSizeMultiplier(maxFontSizeMultiplier), rightToLeft(rightToLeft) {}
 
   public:
     friend bool operator==(const NitroNumberSizing& lhs, const NitroNumberSizing& rhs) = default;
@@ -88,6 +89,7 @@ namespace margelo::nitro {
       jsi::Object obj = arg.asObject(runtime);
       return margelo::nitro::nitroinput::NitroNumberSizing(
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "value"))),
+        JSIConverter<std::optional<bool>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "hidden"))),
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "fractionDigits"))),
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "minimumIntegerDigits"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "groupingSeparator"))),
@@ -117,6 +119,7 @@ namespace margelo::nitro {
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::nitroinput::NitroNumberSizing& arg) {
       jsi::Object obj(runtime);
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "value"), JSIConverter<double>::toJSI(runtime, arg.value));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "hidden"), JSIConverter<std::optional<bool>>::toJSI(runtime, arg.hidden));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "fractionDigits"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.fractionDigits));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "minimumIntegerDigits"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.minimumIntegerDigits));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "groupingSeparator"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.groupingSeparator));
@@ -152,6 +155,7 @@ namespace margelo::nitro {
         return false;
       }
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "value")))) return false;
+      if (!JSIConverter<std::optional<bool>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "hidden")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "fractionDigits")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "minimumIntegerDigits")))) return false;
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "groupingSeparator")))) return false;

@@ -35,6 +35,8 @@ void JRollingEngine::registerNatives() {
       makeNativeMethod("tick", JRollingEngine::tick),
       makeNativeMethod("needsFrames", JRollingEngine::needsFrames),
       makeNativeMethod("isRolling", JRollingEngine::isRolling),
+      makeNativeMethod("setHidden", JRollingEngine::setHidden),
+      makeNativeMethod("isResizing", JRollingEngine::isResizing),
       makeNativeMethod("reset", JRollingEngine::reset),
       makeNativeMethod("setRevealTiming", JRollingEngine::setRevealTiming),
       makeNativeMethod("setRevealGrow", JRollingEngine::setRevealGrow),
@@ -132,6 +134,14 @@ bool JRollingEngine::tick(double now) {
   return engine_.tick(now);
 }
 
+void JRollingEngine::setHidden(bool hidden, double now) {
+  engine_.setHidden(hidden, now);
+}
+
+bool JRollingEngine::isResizing() {
+  return engine_.isResizing();
+}
+
 bool JRollingEngine::isRolling() {
   return engine_.isRolling();
 }
@@ -193,8 +203,9 @@ int JRollingEngine::frameInto(jni::alias_ref<jni::JArrayDouble> out) {
   constexpr size_t kWheelFields = 15;
   // Then each text slot's swap (`RollingEngine::changeText`): grow, focus,
   // blurOut, active.
-  // Then the decimal columns laid out and the decimal separator's factor.
-  constexpr size_t kText = RollingEngine::kTextSlots * 4 + 2;
+  // Then the decimal columns laid out, the decimal separator's factor and the
+  // hidden factor with the figure's and the hidden text's opacity.
+  constexpr size_t kText = RollingEngine::kTextSlots * 5 + 5;
   double data[4 + kMaxWheels * kWheelFields + kText];
   const size_t needed = 4 + count * kWheelFields + kText;
   if (count > kMaxWheels || static_cast<size_t>(out->size()) < needed) {
@@ -226,12 +237,16 @@ int JRollingEngine::frameInto(jni::alias_ref<jni::JArrayDouble> out) {
   for (int slot = 0; slot < RollingEngine::kTextSlots; slot++) {
     const RollingEngine::TextChange t = engine_.textChange(slot);
     data[i++] = t.grow;
+    data[i++] = t.width;
     data[i++] = t.focus;
     data[i++] = t.blurOut;
     data[i++] = t.active ? 1.0 : 0.0;
   }
   data[i++] = static_cast<double>(engine_.displayFractionDigits());
   data[i++] = engine_.decimalFactor();
+  data[i++] = engine_.hiddenFactor();
+  data[i++] = engine_.hidingFigureOpacity();
+  data[i++] = engine_.hiddenTextOpacity();
   out->setRegion(0, needed, data);
   return static_cast<int>(needed);
 }

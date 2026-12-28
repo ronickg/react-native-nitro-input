@@ -50,8 +50,6 @@ private const val NUMERIC_SCALE = 0.4f
 /** The blur radius at full blur, in line heights: SwiftUI's own. */
 private const val NUMERIC_BLUR = 0.08f
 
-/** What `probeAnchor` takes off the box, in dp: half of it must pass `learnAnchor`'s tolerance in a centred box. */
-private const val ANCHOR_PROBE = 2f
 
 /** Blurred copies per digit, from a touch of blur to the full one. */
 private const val NUMERIC_BLUR_LEVELS = 6
@@ -73,6 +71,8 @@ class NitroNumberView(context: Context) : View(context) {
   // region Configuration
 
   data class Format(
+    /** The figure is hidden behind [NumberLayout.HIDDEN_TEXT]. */
+    val hidden: Boolean = false,
     val fractionDigits: Int = 0,
     val minimumIntegerDigits: Int = 1,
     val groupingSeparator: String = "",
@@ -222,6 +222,10 @@ class NitroNumberView(context: Context) : View(context) {
         for ((power, max) in value.digitMax.withIndex()) if (max in 0..8) engine.setDigitMax(power, max)
       }
       affixBlocksDirty = true
+      if (value.hidden != old.hidden) {
+        applyReduceMotion()
+        engine.setHidden(value.hidden, now())
+      }
       // Played in a glyph-swap transition; snaps otherwise (see the engine).
       engine.changeFormat(value.fractionDigits, value.minimumIntegerDigits, now())
       if (engine.hasShownValue()) reportIntrinsicSize()
@@ -746,7 +750,6 @@ class NitroNumberView(context: Context) : View(context) {
     val wasRevealing = engine.isRevealing()
     val reachedBefore = engine.revealMilestonesReached()
     engine.tick(frameTimeNanos / 1e9)
-    if (pendingSizeReport && !engine.isRolling()) reportIntrinsicSize()
     invalidate()
     scheduleFrameIfNeeded()
     if (wasRevealing) {
@@ -814,12 +817,12 @@ class NitroNumberView(context: Context) : View(context) {
     loadingProgress = 0f
     revealScale = 1f
     fontScale = 1f
+    fittedBox = 0f
+    fitStartSettled = -1f
     lastReportedWidth = -1f
     autoAnchor = null
-    anchorProbed = false
     awaitingLayout = false
-    laidLeft = Int.MIN_VALUE
-    laidRight = Int.MIN_VALUE
+    vantages.clear()
     lastReportedHeight = -1f
     format = Format()
     typography = Typography()
@@ -1001,17 +1004,22 @@ class NitroNumberView(context: Context) : View(context) {
   }
 
   /** Reused per frame so the JNI hop never allocates (room for far more wheels than the engine's 18), then the text slots. */
-  private val frameBuffer = DoubleArray(4 + WHEEL_FIELDS * 32 + 4 * TEXT_SLOTS + 2)
+  private val frameBuffer = DoubleArray(4 + WHEEL_FIELDS * 32 + 5 * TEXT_SLOTS + 5)
 
   // The decimal columns laid out now (more than the format's while dropped
   // ones close) and the decimal separator's factor.
   private var displayFractionDigits = 0
   private var decimalFactor = 1.0
+  /** 0 the figure is shown, 1 hidden. */
+  private var hiddenFactor = 0.0
+  private var figureOpacity = 1f
+  private var hiddenTextOpacity = 0f
 
   // Each text slot's swap (prefix, suffix, grouping, decimal, sign): the text
   // leaving, and the engine's clocks for it.
   private val leavingText = arrayOfNulls<String>(TEXT_SLOTS)
   private val textGrow = DoubleArray(TEXT_SLOTS) { 1.0 }
+  private val textWidth = DoubleArray(TEXT_SLOTS) { 1.0 }
   private val textFocus = DoubleArray(TEXT_SLOTS) { 1.0 }
   private val textBlurOut = DoubleArray(TEXT_SLOTS) { 1.0 }
   private val textActive = BooleanArray(TEXT_SLOTS)
@@ -1047,14 +1055,18 @@ class NitroNumberView(context: Context) : View(context) {
     }
     val text = 4 + count * WHEEL_FIELDS
     for (slot in 0 until TEXT_SLOTS) {
-      textGrow[slot] = f[text + slot * 4]
-      textFocus[slot] = f[text + slot * 4 + 1]
-      textBlurOut[slot] = f[text + slot * 4 + 2]
-      textActive[slot] = f[text + slot * 4 + 3] != 0.0
+      textGrow[slot] = f[text + slot * 5]
+      textWidth[slot] = f[text + slot * 5 + 1]
+      textFocus[slot] = f[text + slot * 5 + 2]
+      textBlurOut[slot] = f[text + slot * 5 + 3]
+      textActive[slot] = f[text + slot * 5 + 4] != 0.0
       if (!textActive[slot]) leavingText[slot] = null
     }
-    displayFractionDigits = f[text + TEXT_SLOTS * 4].toInt()
-    decimalFactor = f[text + TEXT_SLOTS * 4 + 1]
+    displayFractionDigits = f[text + TEXT_SLOTS * 5].toInt()
+    decimalFactor = f[text + TEXT_SLOTS * 5 + 1]
+    hiddenFactor = f[text + TEXT_SLOTS * 5 + 2]
+    figureOpacity = f[text + TEXT_SLOTS * 5 + 3].toFloat()
+    hiddenTextOpacity = f[text + TEXT_SLOTS * 5 + 4].toFloat()
   }
 
   // endregion
@@ -1306,16 +1318,51 @@ class NitroNumberView(context: Context) : View(context) {
     }
   }
 
+  /** The figure's width as last drawn, before the shrink-to-fit scale, and the width it was fitted to. */
+  private var drawnContent = 0f
+  private var fittedBox = 0f
+
   /**
-   * Shrink-to-fit scale for the current width and the content as it is drawn
-   * *right now* (including half-appeared wheels): the amount shrinks and grows
-   * continuously in step with the roll and never overflows.
+   * What was on screen when the change being played set off: the figure's
+   * width, the box it was fitted to, and the settled width it now goes to
+   * (negative: nothing is being played).
    */
+  private var fitStartContent = 0f
+  private var fitStartBox = 0f
+  private var fitStartSettled = -1f
+
+  /**
+   * The box to fit a figure [contentWidth] wide to. The view takes its new
+   * width at once and the digits open and close over it, so the box to fit goes
+   * from the old width to the new one as far as the figure has: the amount
+   * scales in step with the roll, and never dips and grows back.
+   */
+  private fun boxToFit(contentWidth: Float): Float {
+    if (!engine.isResizing() || fittedBox <= 0f) {
+      fitStartSettled = -1f
+      return width.toFloat()
+    }
+    val settled = settledWidth()
+    if (fitStartSettled < 0f || abs(fitStartSettled - settled) > 0.5f) {
+      fitStartSettled = settled
+      fitStartContent = drawnContent
+      fitStartBox = fittedBox
+    }
+    val way = settled - fitStartContent
+    if (abs(way) <= 0.5f) return width.toFloat()
+    val gone = ((contentWidth - fitStartContent) / way).coerceIn(0f, 1f)
+    return fitStartBox + (width - fitStartBox) * gone
+  }
+
+  /** Shrink-to-fit scale for the content as it is drawn *right now* (including half-appeared wheels). */
   private fun updateFontScale(contentWidth: Float) {
     var scale = 1f
-    if (typography.adjustsFontSizeToFit && width > 0 && contentWidth > width) {
-      scale = max(min(1f, typography.minimumFontScale), width / contentWidth)
+    if (typography.adjustsFontSizeToFit && width > 0) {
+      val box = boxToFit(contentWidth)
+      if (contentWidth > box) scale = max(min(1f, typography.minimumFontScale), box / contentWidth)
+      fittedBox = box
     }
+    drawnContent = contentWidth
     fontScale = scale
   }
 
@@ -1329,7 +1376,11 @@ class NitroNumberView(context: Context) : View(context) {
     var role = GlyphRole.DIGIT
     var width = 0f
     var fullWidth = 0f
+    /** How far the cell is open, 0…1; the spacing after it follows. */
     var factor = 0.0
+    /** Its glyph's opacity while it opens or closes, and [fade], the part of it that hiding takes. */
+    var opacity = 1f
+    var fade = 1f
     /** A text slot swapping: its slot, the text leaving, and the side it keeps to (-1 left, 0 centre, 1 right). */
     var slot = -1
     var fromText: String? = null
@@ -1366,14 +1417,19 @@ class NitroNumberView(context: Context) : View(context) {
   private fun buildElements(fonts: FontSet, wheels: List<Wheel>, signFactor: Double, out: ElementList, animated: Boolean = true) {
     out.clear()
     val fd = if (animated) displayFractionDigits else format.fractionDigits
+    val hidden = if (animated) hiddenFactor else if (format.hidden) 1.0 else 0.0
     val decimal = if (animated) decimalFactor else 1.0
+    // Hiding closes the figure's cells as the hidden text's opens.
+    val shown = 1 - hidden
 
-    fun addGlyph(text: String, role: GlyphRole, factor: Double, slot: Int = -1, anchor: Int = 1) {
+    fun addGlyph(text: String, role: GlyphRole, open: Double, slot: Int = -1, anchor: Int = 1, share: Double = 1.0, fade: Float = 1f) {
+      val factor = open * share
       if (factor <= 0.0) return
+      val opacity = openingAlpha(open).toFloat() * fade
       // A slot swapping its text: the width eases from the old text's to the new one's.
       val from = if (animated && slot >= 0 && textActive[slot]) leavingText[slot] else null
       if (from != null && from != text) {
-        val g = textGrow[slot].coerceIn(0.0, 1.0)
+        val g = textWidth[slot]
         val fromWidth = fonts.width(from, role)
         val toWidth = if (text.isEmpty()) 0f else fonts.width(text, role)
         val e = out.next()
@@ -1383,6 +1439,8 @@ class NitroNumberView(context: Context) : View(context) {
         e.width = ((fromWidth + (toWidth - fromWidth) * g) * factor).toFloat()
         e.fullWidth = max(fromWidth, toWidth)
         e.factor = factor
+        // A text that comes from nothing overhangs its cell as an opening digit does.
+        e.opacity = if (from.isEmpty()) opacity * openingAlpha(g).toFloat() else opacity
         e.slot = slot
         e.fromText = from
         e.anchor = anchor
@@ -1397,6 +1455,7 @@ class NitroNumberView(context: Context) : View(context) {
       e.width = (width * factor).toFloat()
       e.fullWidth = width
       e.factor = factor
+      e.opacity = opacity
       e.slot = -1
       e.fromText = null
       e.anchor = 1
@@ -1417,7 +1476,7 @@ class NitroNumberView(context: Context) : View(context) {
       addGlyph(suffixGap, GlyphRole.SUFFIX, 1.0)
     } else {
       // Sign first, then the currency prefix: "-$1,234.50".
-      addGlyph(signGlyph, GlyphRole.DIGIT, signFactor, TEXT_SIGN, anchor = 1)
+      addGlyph(signGlyph, GlyphRole.DIGIT, signFactor, TEXT_SIGN, anchor = 1, share = shown, fade = figureOpacity)
       addGlyph(prefixInk, GlyphRole.PREFIX, 1.0, TEXT_PREFIX, anchor = 1)
     }
     // Settled, and throughout a reveal (whose layout is the target's from the
@@ -1425,7 +1484,7 @@ class NitroNumberView(context: Context) : View(context) {
     val targetWidths = fonts.proportional && (!animated || engine.isRevealing())
     for (power in wheels.indices.reversed()) {
       val wheel = wheels[power]
-      if (wheel.width > 0.0) {
+      if (wheel.width * shown > 0.0) {
         val e = out.next()
         // The fraction digits draw in their own font and colour.
         val role = if (power < fd) GlyphRole.FRACTION else GlyphRole.DIGIT
@@ -1433,19 +1492,21 @@ class NitroNumberView(context: Context) : View(context) {
         e.wheelIndex = power
         e.text = null
         e.role = role
-        e.width = (advance * wheel.width).toFloat()
+        e.width = (advance * wheel.width * shown).toFloat()
         e.fullWidth = advance
-        e.factor = wheel.width
+        e.factor = wheel.width * shown
+        e.fade = figureOpacity
         e.slot = -1
         e.fromText = null
       }
-      if (power > fd && NumberLayout.isGroupBoundary(power - fd, format.groupingSizes)) addGlyph(format.groupingSeparator, GlyphRole.DIGIT, wheel.width, TEXT_GROUPING, anchor = 0)
-      if (fd > 0 && power == fd) addGlyph(format.decimalSeparator, GlyphRole.FRACTION, decimal, TEXT_DECIMAL, anchor = 0)
+      if (power > fd && NumberLayout.isGroupBoundary(power - fd, format.groupingSizes)) addGlyph(format.groupingSeparator, GlyphRole.DIGIT, wheel.width, TEXT_GROUPING, anchor = 0, share = shown, fade = figureOpacity)
+      if (fd > 0 && power == fd) addGlyph(format.decimalSeparator, GlyphRole.FRACTION, decimal, TEXT_DECIMAL, anchor = 0, share = shown, fade = figureOpacity)
     }
+    addGlyph(NumberLayout.HIDDEN_TEXT, GlyphRole.DIGIT, 1.0, share = hidden, fade = hiddenTextOpacity)
     if (rtl) {
       addGlyph(prefixGap, GlyphRole.PREFIX, 1.0)
       addGlyph(prefixInk, GlyphRole.PREFIX, 1.0, TEXT_PREFIX, anchor = -1)
-      addGlyph(signGlyph, GlyphRole.DIGIT, signFactor, TEXT_SIGN, anchor = -1)
+      addGlyph(signGlyph, GlyphRole.DIGIT, signFactor, TEXT_SIGN, anchor = -1, share = shown, fade = figureOpacity)
     } else {
       addGlyph(suffixInk, GlyphRole.SUFFIX, 1.0, TEXT_SUFFIX, anchor = -1)
     }
@@ -1557,31 +1618,51 @@ class NitroNumberView(context: Context) : View(context) {
   val isRtl: Boolean get() = layoutDirection == LAYOUT_DIRECTION_RTL
 
   /**
-   * `AUTO` resolved: in a box that hugs the figure, the edge the box kept the
-   * last time it changed width (see [learnAnchor]), else the start edge of
-   * the layout direction. The rest are already absolute.
+   * The point of the box the figure is held by, 0 its left edge and 1 its
+   * right. `AUTO` is, in a box that hugs the figure, the point that stayed put
+   * the last time the box changed width (see [learnAnchor]), else the start
+   * edge of the layout direction. The rest are already absolute.
    */
-  private val resolvedAlignment: Alignment
-    get() {
-      if (alignment != Alignment.AUTO) return alignment
-      val anchor = autoAnchor
-      if (anchor != null && hugsFigure()) return anchor
-      return if (isRtl) Alignment.RIGHT else Alignment.LEFT
+  private val resolvedAnchor: Float
+    get() = when (alignment) {
+      Alignment.LEFT -> 0f
+      Alignment.CENTER -> 0.5f
+      Alignment.RIGHT -> 1f
+      Alignment.AUTO -> autoAnchor?.takeIf { hugsFigure() } ?: if (isRtl) 1f else 0f
     }
 
   /**
    * A box that hugs the figure is as wide as the figure at rest, so its
    * alignment only shows while the figure grows or shrinks: the box takes the
-   * new width at once and the digits open or close inside it. Which edge they
-   * keep to is the edge the parent keeps the box to: a figure at the end of a
+   * new width at once and the digits open or close over it. Which point they
+   * keep to is the one the parent keeps the box to: a figure at the end of a
    * row (`justifyContent: 'space-between'`) keeps its right edge, and
    * start-aligned it jumped a digit to the left and then opened a gap after
    * its prefix. So `AUTO` follows the box: the edge that stayed put when its
-   * width last changed, both for a centred box.
+   * width last changed, the middle of a centred box, and the point in between
+   * (or beyond) when a neighbour's change moved the box as well.
    */
-  private var autoAnchor: Alignment? = null
-  private var laidLeft = Int.MIN_VALUE
-  private var laidRight = Int.MIN_VALUE
+  private var autoAnchor: Float? = null
+
+  /** The box as one of the views above it sees it: that view, its width, and the box's edges in it. */
+  private class Vantage(val view: View, val width: Int, val left: Int, val right: Int)
+  private var vantages = ArrayList<Vantage>()
+  private var anchorDirty = false
+
+  /** The box seen from every view above it, up to one as wide as the window. */
+  private fun currentVantages(): ArrayList<Vantage> {
+    val out = ArrayList<Vantage>()
+    val widest = rootView.width
+    var left = this.left
+    var view = parent as? View
+    while (view != null) {
+      out.add(Vantage(view, view.width, left, left + width))
+      if (view.width >= widest) break
+      left += view.left
+      view = view.parent as? View
+    }
+    return out
+  }
 
   /**
    * A size reported and not yet laid out by React: for a frame or two the box
@@ -1591,46 +1672,51 @@ class NitroNumberView(context: Context) : View(context) {
   private var awaitingLayout = false
 
   private fun hugsFigure(): Boolean =
-    lastReportedWidth > 0f && (awaitingLayout || abs(width - lastReportedWidth * density) <= density)
+    lastReportedWidth > 0f && (awaitingLayout || boxFollowsReport(width))
 
-  /**
-   * The box mounts at its real size, so nothing has shown which edge its parent
-   * keeps when the figure first shrinks, and the box waits for the roll to end.
-   * Giving up the first couple of dp right away tells: [learnAnchor] sees the
-   * edge that stays, and the digits close towards it.
-   */
-  private fun probeAnchor(shrinkingTo: Float) {
-    val probe = lastReportedWidth - ANCHOR_PROBE
-    if (anchorProbed || alignment != Alignment.AUTO || autoAnchor != null || !hugsFigure() || probe <= shrinkingTo) return
-    anchorProbed = true
-    awaitingLayout = true
-    lastReportedWidth = probe
-    onIntrinsicSizeChange?.invoke(probe, lastReportedHeight)
+  /** A box this wide has the reported width, or less where it was given less and the figure shrinks to fit it. */
+  private fun boxFollowsReport(width: Int): Boolean {
+    if (lastReportedWidth <= 0f) return false
+    val short = lastReportedWidth * density - width
+    return abs(short) <= density || (typography.adjustsFontSizeToFit && short > 0f)
   }
 
-  private var anchorProbed = false
-
-  private fun learnAnchor(left: Int, right: Int) {
-    val previousLeft = laidLeft
-    val previousRight = laidRight
-    laidLeft = left
-    laidRight = right
-    if (previousLeft == Int.MIN_VALUE || right - left == previousRight - previousLeft) return
+  /**
+   * Which point the box kept, since its size was last reported or laid out. A
+   * view above that changed width along with the box hugs it, as a wrapper or a
+   * pill does, and its own parent has moved the two together: the first view
+   * that kept its width is the one to ask.
+   */
+  private fun learnAnchor() {
+    anchorDirty = false
+    val before = vantages
+    val now = currentVantages()
+    vantages = now
     val tolerance = 1
-    val dl = left - previousLeft
-    val dr = right - previousRight
-    autoAnchor = when {
-      abs(dl) <= tolerance -> Alignment.LEFT
-      abs(dr) <= tolerance -> Alignment.RIGHT
-      abs(dl + dr) <= 2 * tolerance -> Alignment.CENTER
-      else -> autoAnchor
+    for (i in 0 until min(before.size, now.size)) {
+      val a = before[i]
+      val b = now[i]
+      if (a.view !== b.view) return
+      val dl = b.left - a.left
+      val dr = b.right - a.right
+      // Moved, not resized: its edges round to pixels one by one, so its width may differ by one.
+      if (abs(dl - dr) <= tolerance) return
+      if (abs(b.width - a.width) > tolerance) continue
+      autoAnchor = when {
+        abs(dl) <= tolerance -> 0f
+        abs(dr) <= tolerance -> 1f
+        abs(dl + dr) <= 2 * tolerance -> 0.5f
+        else -> (dl.toFloat() / (dl - dr)).coerceIn(-2f, 3f)
+      }
+      return
     }
   }
 
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
     super.onLayout(changed, left, top, right, bottom)
-    if (awaitingLayout && abs((right - left) - lastReportedWidth * density) <= density) awaitingLayout = false
-    learnAnchor(left, right)
+    if (awaitingLayout && boxFollowsReport(right - left)) awaitingLayout = false
+    // The views above may be laid out after this one: [learnAnchor] waits for the draw.
+    anchorDirty = true
   }
 
   override fun onRtlPropertiesChanged(layoutDirection: Int) {
@@ -1639,7 +1725,7 @@ class NitroNumberView(context: Context) : View(context) {
   }
 
   private fun settledWidth(): Float {
-    val count = engine.settledPowerCount()
+    val count = if (format.hidden) 0 else engine.settledPowerCount()
     while (settledWheels.size < count) settledWheels.add(Wheel())
     while (settledWheels.size > count) settledWheels.removeAt(settledWheels.size - 1)
     buildElements(fonts, settledWheels, if (engine.settledNegative()) 1.0 else 0.0, settledElements, animated = false)
@@ -1648,6 +1734,7 @@ class NitroNumberView(context: Context) : View(context) {
 
   /** Formats the target the way it is displayed, for TalkBack. */
   private fun accessibleText(): String {
+    if (format.hidden) return format.prefix + NumberLayout.HIDDEN_TEXT + format.suffix
     val fd = format.fractionDigits
     val sb = StringBuilder()
     // Any sign the settled figure carries, a plus included; Latin digits, whatever the glyphs.
@@ -1678,9 +1765,6 @@ class NitroNumberView(context: Context) : View(context) {
     return if (loading) accessibleText() + ", loading" else accessibleText()
   }
 
-  /** A narrower settled size waiting for the current roll to finish before it is reported. */
-  private var pendingSizeReport = false
-
   private fun reportIntrinsicSize() {
     // A no-op unless an accessibility service is on; then a focused figure re-announces.
     sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
@@ -1688,25 +1772,15 @@ class NitroNumberView(context: Context) : View(context) {
     // keeps its height and the scaled number is centred inside it when drawing.
     val widthDp = ceil(settledWidth() / density)
     val heightDp = ceil(fonts.lineHeight / density)
-    if (abs(widthDp - lastReportedWidth) <= 0.01f && abs(heightDp - lastReportedHeight) <= 0.01f) {
-      pendingSizeReport = false
-      return
-    }
-    // Growing: report right away so React widens the box before the new digit has
-    // fully appeared (the view is not clipped meanwhile). Shrinking mid-roll: keep
-    // the wider box until the roll has finished, otherwise adjustsFontSizeToFit
-    // would squeeze the still-rolling digits into the smaller box and the whole
-    // amount would visibly shrink and grow back.
-    if (lastReportedWidth > 0f && widthDp < lastReportedWidth && engine.isRolling()) {
-      pendingSizeReport = true
-      probeAnchor(widthDp)
-      return
-    }
-    pendingSizeReport = false
+    if (abs(widthDp - lastReportedWidth) <= 0.01f && abs(heightDp - lastReportedHeight) <= 0.01f) return
+    // Reported as the change sets off, wider or narrower, so what stands beside
+    // the figure moves with it; the view is not clipped while its digits open or
+    // close over the box.
     // Only a box that hugged the old size will follow the new one.
-    awaitingLayout = lastReportedWidth > 0f && abs(width - lastReportedWidth * density) <= density
+    awaitingLayout = boxFollowsReport(width)
     lastReportedWidth = widthDp
     lastReportedHeight = heightDp
+    vantages = currentVantages()
     onIntrinsicSizeChange?.invoke(widthDp, heightDp)
   }
 
@@ -1717,6 +1791,7 @@ class NitroNumberView(context: Context) : View(context) {
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     if (!engine.hasShownValue()) return
+    if (anchorDirty) learnAnchor()
     syncFromEngine()
     val fonts = this.fonts
     val elements = frameElements
@@ -1727,11 +1802,7 @@ class NitroNumberView(context: Context) : View(context) {
 
     // Position the (scaled) content, then draw everything in unscaled font space.
     // The reveal's landing pop scales about the content's centre on top of the fit.
-    var originX = when (resolvedAlignment) {
-      Alignment.AUTO, Alignment.LEFT -> 0f
-      Alignment.CENTER -> (width - total * fit) / 2f
-      Alignment.RIGHT -> width - total * fit
-    }
+    var originX = (width - total * fit) * resolvedAnchor
     var originY = (height - fonts.lineHeight * fit) / 2f
     val pop = revealScale
     if (pop != 1f) {
@@ -1751,11 +1822,11 @@ class NitroNumberView(context: Context) : View(context) {
       val element = elements[i]
       val text = element.text
       if (element.wheelIndex >= 0) {
-        drawWheel(canvas, fonts, wheels[element.wheelIndex], element.role, x, element.width, element.fullWidth, originX, originY, scale)
+        drawWheel(canvas, fonts, wheels[element.wheelIndex], element.role, x, element.width, element.fullWidth, element.fade, originX, originY, scale)
       } else if (element.fromText != null) {
         drawTextSwap(canvas, fonts, element, x)
       } else if (text != null) {
-        drawGlyph(canvas, fonts, text, element.role, x, element.width, element.fullWidth, element.factor)
+        drawGlyph(canvas, fonts, text, element.role, x, element.width, element.fullWidth, element.opacity)
       }
       x += element.width + element.gap
     }
@@ -1815,7 +1886,7 @@ class NitroNumberView(context: Context) : View(context) {
     return if (night) 0xFF2B2E37.toInt() else 0xFFD6D9E1.toInt()
   }
 
-  private fun drawGlyph(canvas: Canvas, fonts: FontSet, text: String, role: GlyphRole, x: Float, width: Float, fullWidth: Float, factor: Double) {
+  private fun drawGlyph(canvas: Canvas, fonts: FontSet, text: String, role: GlyphRole, x: Float, width: Float, fullWidth: Float, opacity: Float) {
     if (width <= 0f) return
     val paint = fonts.paint(role)
     // A full cell needs no clip: the clip only matters while it opens or
@@ -1831,7 +1902,7 @@ class NitroNumberView(context: Context) : View(context) {
     // (a separator easing in drew them invisible), and set to 255 a
     // translucent colour turned opaque.
     val ink = paint.alpha
-    paint.alpha = (openingAlpha(factor) * ink).toInt().coerceIn(0, 255)
+    paint.alpha = (opacity * ink).toInt().coerceIn(0, 255)
     val left = x + width - fullWidth
     val baseline = fonts.baseline(role, text, 0f)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1847,10 +1918,11 @@ class NitroNumberView(context: Context) : View(context) {
   private var glyphPositions = FloatArray(16)
 
   /**
+   * [fade] is the opacity hiding leaves the figure.
    * [originX], [originY] and [scale] are the content transform already on the
    * canvas, so the strip window can be landed on whole device pixels.
    */
-  private fun drawWheel(canvas: Canvas, fonts: FontSet, wheel: Wheel, role: GlyphRole, x: Float, width: Float, advance: Float, originX: Float, originY: Float, scale: Float) {
+  private fun drawWheel(canvas: Canvas, fonts: FontSet, wheel: Wheel, role: GlyphRole, x: Float, width: Float, advance: Float, fade: Float, originX: Float, originY: Float, scale: Float) {
     if (width <= 0f) return
     val lineHeight = fonts.lineHeight
     val column = fonts.digitWidth(role)
@@ -1859,14 +1931,14 @@ class NitroNumberView(context: Context) : View(context) {
     // (with tabular figures the two are the same, right-aligned in the cell).
     val columnLeft = x + width - (advance + column) / 2f
     if (wheel.blend < 1.0 || wheel.focus < 1.0 || wheel.grow < 1.0) {
-      drawSwap(canvas, fonts, wheel, role, columnLeft, originX, originY, scale)
+      drawSwap(canvas, fonts, wheel, role, columnLeft, fade, originX, originY, scale)
       return
     }
     // A settled-width wheel is a window onto the shared strip (the strip has
     // no per-wheel alpha, so a wheel still growing or shrinking, and any
     // canvas without a GPU, which cannot draw a hardware bitmap, draws its
     // two glyphs the old way).
-    if (wheel.width >= 1.0 && canvas.isHardwareAccelerated) {
+    if (wheel.width >= 1.0 && fade >= 1f && canvas.isHardwareAccelerated) {
       val strip = fonts.strip(role, wheel.blankZero, modulus)
       if (strip != null) {
         // An interior wheel wraps modulo its places (10, a clock's 6),
@@ -1948,7 +2020,7 @@ class NitroNumberView(context: Context) : View(context) {
       }
       paint.alpha = ink
     }
-    val opening = openingAlpha(wheel.width).toFloat()
+    val opening = openingAlpha(wheel.width).toFloat() * fade
     glyphs(fonts.paint(role), opening)
     // The change flash rides the roll: the same glyphs again, in the tint.
     flashColor(wheel)?.let { color -> glyphs(fonts.tinted(color, role), wheel.flash.toFloat() * opening) }
@@ -1964,9 +2036,9 @@ class NitroNumberView(context: Context) : View(context) {
    * around the digit. With a change flash on, the pair is drawn again in
    * the tint at the flash's opacity: the ink mixed towards the tint.
    */
-  private fun drawSwap(canvas: Canvas, fonts: FontSet, wheel: Wheel, role: GlyphRole, columnLeft: Float, originX: Float, originY: Float, scale: Float) {
-    drawSwapPair(canvas, fonts, wheel, role, columnLeft, fonts.paint(role), 1f, originX, originY, scale)
-    flashColor(wheel)?.let { color -> drawSwapPair(canvas, fonts, wheel, role, columnLeft, fonts.tinted(color, role), wheel.flash.toFloat(), originX, originY, scale) }
+  private fun drawSwap(canvas: Canvas, fonts: FontSet, wheel: Wheel, role: GlyphRole, columnLeft: Float, fade: Float, originX: Float, originY: Float, scale: Float) {
+    drawSwapPair(canvas, fonts, wheel, role, columnLeft, fonts.paint(role), fade, originX, originY, scale)
+    flashColor(wheel)?.let { color -> drawSwapPair(canvas, fonts, wheel, role, columnLeft, fonts.tinted(color, role), wheel.flash.toFloat() * fade, originX, originY, scale) }
   }
 
   /**
@@ -2062,7 +2134,7 @@ class NitroNumberView(context: Context) : View(context) {
   private fun drawTextSwap(canvas: Canvas, fonts: FontSet, element: Element, x: Float) {
     val slot = element.slot
     val g = textGrow[slot].toFloat().coerceIn(0f, 1f)
-    val opening = openingAlpha(element.factor).toFloat()
+    val opening = element.opacity
     fun left(text: String): Float {
       val w = fonts.width(text, element.role)
       return when (element.anchor) {

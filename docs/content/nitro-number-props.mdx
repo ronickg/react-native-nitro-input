@@ -157,6 +157,10 @@ The reveal landed (count or reels done, pop rung out).
 Shine glint: a slanted, text-wide band sweeps through the ink; cross-fades on toggle.
 </Prop>
 
+<Prop name="hidden" type="boolean" default="false">
+Hides the amount: four dots stand in for the sign, the digits and the separators (`$••••`), always as many. The `prefix` and `suffix` stay, except the suffix compact notation adds (the M of 1.2M). VoiceOver and TalkBack read the dots; an `accessibilityLabel` of yours is read as it is, so keep the amount out of it. Toggling fades between the two over `duration`.
+</Prop>
+
 <Prop name="shimmerColor" type="ColorValue" default="light neutral">
 Color of the glint's core (`#D6D9E1`, `#2B2E37` in dark mode).
 </Prop>

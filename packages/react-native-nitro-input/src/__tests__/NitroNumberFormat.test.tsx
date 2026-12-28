@@ -110,6 +110,21 @@ describe('NitroNumber with a format', () => {
     expect(nativeProps(renderer)).toMatchObject({ value: 1000, fractionDigits: 0 })
   })
 
+  it('drops the affix compact notation adds while hidden, which tells the size of the amount', () => {
+    const format = {
+      resolvedOptions: () => ({ maximumFractionDigits: 1, minimumIntegerDigits: 1, signDisplay: 'auto', notation: 'compact' }),
+      layout: () => USD_LAYOUT,
+      figure: jest.fn(() => ({ value: 1.2, fractionDigits: 1, prefix: '$', suffix: 'M' })),
+    } as unknown as FakeFormat
+    const renderer = render(<NitroNumber format={format} value={1234567} />)
+    expect(nativeProps(renderer)).toMatchObject({ prefix: '$', suffix: 'M', hidden: false })
+    act(() => renderer.update(<NitroNumber format={format} value={1234567} hidden />))
+    expect(nativeProps(renderer)).toMatchObject({ prefix: '$', suffix: '', hidden: true })
+    // One the app set itself is not the format's to drop.
+    act(() => renderer.update(<NitroNumber format={format} value={1234567} suffix=" USD" hidden />))
+    expect(nativeProps(renderer).suffix).toBe(' USD')
+  })
+
   it('lets fractionDigits hold every value to one count', () => {
     const format = usd({ '1234': { value: 1234, fractionDigits: 0 } })
     const renderer = render(<NitroNumber format={format} value={1234} fractionDigits={2} />)

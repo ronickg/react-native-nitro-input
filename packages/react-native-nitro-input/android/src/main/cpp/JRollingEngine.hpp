@@ -43,6 +43,8 @@ public:
   bool tick(double now);
   bool needsFrames();
   bool isRolling();
+  void setHidden(bool hidden, double now);
+  bool isResizing();
   void reset();
   void setRevealTiming(double durationSeconds, double bounce, int style, double staggerSeconds);
   void setRevealGrow(double grow);
@@ -57,7 +59,7 @@ public:
   /// Writes the render state into `out` without allocating:
   /// `[signFactor, loadingProgress, revealScale, wheelCount, then (position,
   /// width, linear, blankZero, …, progress, modulus) per wheel]`, then the
-  /// text slots and the decimal columns. Returns the number of doubles
+  /// text slots, the decimal columns and the hiding. Returns the number of doubles
   /// written, or -1 if `out` is too small.
   int frameInto(jni::alias_ref<jni::JArrayDouble> out);
   double shimmerPhase(double now, double periodSeconds);

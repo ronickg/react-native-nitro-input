@@ -26,6 +26,7 @@ import kotlin.math.min
  * serves the view and the measure that runs before it exists.
  */
 internal interface NumberSizingProps {
+  val hidden: Boolean?
   val fractionDigits: Double?
   val minimumIntegerDigits: Double?
   val groupingSeparator: String?
@@ -53,6 +54,7 @@ internal interface NumberSizingProps {
 
 /** [NitroNumberSizing] read through [NumberSizingProps]. */
 internal class NumberMeasureProps(s: NitroNumberSizing) : NumberSizingProps {
+  override val hidden = s.hidden
   override val fractionDigits = s.fractionDigits
   override val minimumIntegerDigits = s.minimumIntegerDigits
   override val groupingSeparator = s.groupingSeparator
@@ -83,6 +85,7 @@ private fun clampInt(value: Double?, lower: Int, upper: Int, fallback: Int): Int
 
 /** The format, but for `digitMax`, which only a moving wheel reads. */
 internal fun numberFormatOf(p: NumberSizingProps) = Format(
+  hidden = p.hidden ?: false,
   fractionDigits = clampInt(p.fractionDigits, 0, 9, 0),
   minimumIntegerDigits = clampInt(p.minimumIntegerDigits, 1, 15, 1),
   groupingSeparator = p.groupingSeparator ?: "",
@@ -218,6 +221,12 @@ internal open class NumberFonts(
 
 internal object NumberLayout {
   /**
+   * Drawn, and read aloud, for the sign, the digits and the separators of a
+   * hidden figure: always as many, so not even its length shows.
+   */
+  const val HIDDEN_TEXT = "••••"
+
+  /**
    * Whether a grouping separator follows the [k]th integer digit counted from
    * the decimal point: every three by default, or [sizes] (the first group,
    * then each later one: [3, 2] is 12,34,567). A size of 0 is none.
@@ -258,7 +267,7 @@ internal object NumberLayout {
       roles.add(role)
     }
 
-    val sign = if (!engine.settledNegative()) "" else if (engine.signPositive()) format.plusSign else format.minusSign
+    val sign = if (format.hidden || !engine.settledNegative()) "" else if (engine.signPositive()) format.plusSign else format.minusSign
     if (rtl) {
       val (ink, gap) = splitAffix(format.suffix, spaceAtEnd = false)
       add(ink, GlyphRole.SUFFIX)
@@ -268,7 +277,8 @@ internal object NumberLayout {
       add(format.prefix, GlyphRole.PREFIX)
     }
     val fd = format.fractionDigits
-    for (power in engine.settledPowerCount() - 1 downTo 0) {
+    if (format.hidden) add(HIDDEN_TEXT, GlyphRole.DIGIT)
+    else for (power in engine.settledPowerCount() - 1 downTo 0) {
       val role = if (power < fd) GlyphRole.FRACTION else GlyphRole.DIGIT
       widths.add(if (fonts.proportional) fonts.digitWidths(role)[engine.targetDigit(power).coerceIn(0, 9)] else fonts.digitWidth(role))
       roles.add(role)

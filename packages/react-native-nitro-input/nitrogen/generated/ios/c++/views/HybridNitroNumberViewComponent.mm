@@ -254,6 +254,12 @@ using namespace margelo::nitro::nitroinput::views;
           : !newViewProps.loading.hasSameValue(oldViewProps->loading)) {
       swiftPart.setLoading(newViewProps.loading.get());
     }
+    // hidden: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.hidden.isProvided()
+          : !newViewProps.hidden.hasSameValue(oldViewProps->hidden)) {
+      swiftPart.setHidden(newViewProps.hidden.get());
+    }
     // shimmerColor: optional
     if (oldViewProps == nullptr
           ? newViewProps.shimmerColor.isProvided()
