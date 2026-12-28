@@ -976,18 +976,17 @@ final class NitroInputView: UIView {
   private static func letGo(_ hold: Int, ifLeaving host: UIViewController, until deadline: CFTimeInterval) {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak host] in
       let handoff = KeyboardHandoff.shared
-      guard let host, handoff.isHolding, handoff.currentHold == hold else { return }
-      if isLeaving(host) {
-        // Once more a moment later: the screen underneath comes back into the
-        // window as the pop starts, and a field there that had the keyboard
-        // asks for it back only then.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-          guard handoff.isHolding, handoff.currentHold == hold, !fieldWaitsForKeyboard() else { return }
-          handoff.letGo()
-        }
+      guard handoff.isHolding, handoff.currentHold == hold else { return }
+      if let host, !isLeaving(host) {
+        if CACurrentMediaTime() < deadline { letGo(hold, ifLeaving: host, until: deadline) }
         return
       }
-      if CACurrentMediaTime() < deadline { letGo(hold, ifLeaving: host, until: deadline) }
+      // A popped nested stack can deallocate its controller before the first check.
+      // Even then, give the returning screen time to reclaim the keyboard.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        guard handoff.isHolding, handoff.currentHold == hold, !fieldWaitsForKeyboard() else { return }
+        handoff.letGo()
+      }
     }
   }
 
