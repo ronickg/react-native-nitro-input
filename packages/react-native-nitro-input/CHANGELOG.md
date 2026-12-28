@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.7
 
 - **iOS** Popping a nested stack can now dismiss the keyboard with the screen
   instead of waiting out `keyboardHandoffMs`. A field on the screen underneath
