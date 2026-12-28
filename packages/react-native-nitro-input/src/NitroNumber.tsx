@@ -864,7 +864,7 @@ export const NitroNumber = forwardRef<NitroNumberHandle, NitroNumberProps>(
     return (
       <NativeNitroNumberView
         {...viewProps}
-        accessibilityLabel={spokenLabel}
+        {...(spokenLabel === undefined ? undefined : { accessibilityLabel: spokenLabel })}
         style={[autoSize, style]}
         hybridRef={hybridRef}
         {...sizing}
